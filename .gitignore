@@ -1,0 +1,7 @@
+third_party/
+__pycache__/
+*.pyc
+.venv/
+/go/bin/
+*.test
+*.egg-info/

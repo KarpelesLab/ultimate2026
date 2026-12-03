@@ -1,40 +1,57 @@
 # ultimate2026 — Specification
 
-**Version:** 0.1 (draft) · **Date:** 2026-12-03 · **Status:** experimental, not peer reviewed
+**Version:** 0.2 (draft) · **Date:** 2026-12-03 · **Status:** experimental, not peer reviewed.
+The wire format is not stable until 1.0.
 
-ultimate2026 ("U26") is a family of three public-key schemes built on one idea: **combine every serious
-public-key primitive available in 2026 so that the result stays secure as long as *any one* of them stays secure.**
+ultimate2026 ("U26") is a family of three public-key schemes built on one rule:
+
+> **As long as any one of the algorithms used remains strong, the whole assembly survives.**
+
+To get there, U26 combines every serious public-key primitive available in 2026, and it also combines several symmetric
+primitives. No single primitive, hash function, cipher or MAC is a point of failure.
 
 | Scheme | Purpose | Composition rule |
 |---|---|---|
-| **U26-SIG** | Digital signatures | **AND**: a signature is valid only if *every* component signature is valid |
-| **U26-ENC** (on top of **U26-KEM**) | Public-key encryption | Shared secret derived from *every* component KEM, so it is secret if *any* component is |
-| **U26-DH** | Key agreement: static non-interactive (**U26-NIKE**) and an authenticated handshake (**U26-HS**) | Shared secret derived from *every* component DH/KEM, authenticated with U26-SIG |
+| **U26-SIG** | Digital signatures | **AND**: a signature is valid only if *every* component signature is valid. A forger must break all components. |
+| **U26-ENC** (built on **U26-KEM**) | Public-key encryption | The shared secret is derived from *every* component KEM, so it stays secret while *any* component holds. |
+| **U26-DH** | Key agreement: static non-interactive (**U26-NIKE**) and an authenticated handshake (**U26-HS**) | The shared secret is derived from *every* component DH and KEM, and both sides are authenticated with U26-SIG. |
 
-Post-quantum public keys are already tens of kilobytes, so U26 does not try to save bytes. It optimizes
-for one thing: **not having to guess which assumption survives.**
+Post-quantum public keys are already tens of kilobytes to megabytes, so U26 does not try to save bytes. It optimizes for
+one thing: **not having to guess which assumption survives.**
 
 The key words MUST, MUST NOT, SHOULD and MAY are to be read as in RFC 2119.
+
+Changes since 0.1 are listed in Appendix C.
 
 ---
 
 ## 1. Design principles
 
-1. **Assumption diversity.** Each post-quantum hardness family is represented once: module lattices, NTRU lattices,
-   unstructured lattices, lattice isomorphism, hash functions, symmetric ciphers (VOLE-in-the-head),
-   multivariate, codes, and isogenies. Classical primitives cover factoring, finite-field DL, pairing groups,
-   and elliptic-curve DL on curves from **independent origins** (NIST, Brainpool, Bernstein, SECG Koblitz,
-   China's SM2 and Russia's GOST). Distrust of who generated a curve is a hedge too.
-2. **Symmetric diversity.** No single hash or cipher is a single point of failure. Hashing combines SHA-2,
-   SHA-3 and BLAKE3; key derivation XORs HKDF-SHA-512, KMAC256 and BLAKE3; encryption cascades AES-256,
-   Camellia-256 and XChaCha20; authentication concatenates three MACs.
-3. **No downgrade, no subsets.** A profile fixes the exact component set. Implementations MUST NOT accept,
-   produce or negotiate partial component sets. New combinations get new profile IDs.
-4. **Key separation.** Signing, KEM and DH keys are distinct key pairs. No component key is used in more than one role,
-   including RSA.
-5. **Canonical encodings.** Every object has exactly one valid encoding. Parsers MUST reject anything else.
-6. **Hedging everywhere.** Randomness is mixed with secret key material. Every component signature is checked
-   before release, and every KEM rejects invalid ciphertexts implicitly.
+1. **Any-one-survives.** Every combination step (signature AND-composition, KEM combiner, NIKE combiner, hash combiner,
+   KDF combiner, cipher cascade, MAC concatenation, password-hash combination) is chosen so that the result is secure if
+   **any one** of its inputs is secure. Adding one more independent, correctly implemented component never weakens the
+   assembly, so U26 includes every one that is implemented and not known to be broken.
+2. **Assumption diversity.** The post-quantum part covers:
+   - lattices: module, NTRU, NTRU Prime and unstructured;
+   - hash functions, separately for SHA-2 and SHA-3;
+   - symmetric one-way functions: AES and Rijndael-256 Even–Mansour;
+   - multivariate: UOV, MAYO, SNOVA, QR-UOV and plain MQ;
+   - codes: Goppa, QC-MDPC, quasi-cyclic Hamming, syndrome decoding and restricted syndrome decoding;
+   - isogenies: SQIsign and CSIDH.
+
+   The classical part covers factoring, finite-field DL, pairings, and EC-DL on curves from **independent origins**:
+   NIST, Brainpool, Bernstein (Curve25519/448), SECG Koblitz, China's SM2 and Russia's TC26.
+3. **Symmetric diversity.**
+   - Hashing combines SHA-2, SHA-3 and BLAKE3.
+   - Key derivation XORs HKDF-SHA-512, KMAC256 and BLAKE3.
+   - Encryption cascades AES-256, Camellia-256 and XChaCha20.
+   - Authentication concatenates HMAC-SHA-512, KMAC256 and keyed BLAKE3.
+4. **No downgrade, no subsets.** A profile fixes the exact component set. Implementations MUST NOT accept, produce or
+   negotiate partial component sets. A different combination gets a new profile ID.
+5. **Key separation.** Signing, KEM and NIKE keys are distinct key pairs. No component key is used in more than one role.
+6. **Canonical encodings.** Every object has exactly one valid encoding. Parsers MUST reject anything else.
+7. **Hedging everywhere.** Randomness is mixed with secret key material. Every component signature is checked before
+   release, and every KEM rejects invalid ciphertexts implicitly.
 
 ---
 
@@ -44,162 +61,212 @@ The key words MUST, MUST NOT, SHOULD and MAY are to be read as in RFC 2119.
 
 - `u8`, `u16`, `u32`, `u64`: unsigned big-endian integers.
 - `bytes(x)` = `u32(len(x)) || x`.
-- `||` concatenation; `⊕` XOR of equal-length strings; `x[a:b]` byte slice.
-- String literals are ASCII with no terminator, e.g. `"U26"`.
-- `I2OSP(n, L)`: big-endian fixed-length integer encoding (RFC 8017).
-- `rng(n)`: `n` bytes from the operating system CSPRNG.
+- `||` is concatenation, `⊕` is XOR of equal-length strings, and `x[a:b]` is the byte slice from `a` (inclusive) to `b` (exclusive).
+- String literals are ASCII with no terminator. For example, `"U26"` is the three bytes `55 32 36`.
+- `I2OSP(n, L)` and `OS2IP(x)` are the big-endian conversions between integers and fixed-length byte strings (RFC 8017).
+- `rng(n)` returns `n` bytes from the operating system CSPRNG. Implementations SHOULD also mix in any independent
+  entropy source they have, such as RDSEED or a hardware token, with
+  `rng(n) = TKDF(os_random(64) || other_sources, "U26-rng-v1", n)`. That way no single entropy source is
+  trusted alone.
 
-### 2.2 THash: triple hash (collision-resistant combiner)
-
-```
-THash(x) = SHA-512(x) || SHA3-512(x) || BLAKE3(x, out=64)        -- 192 bytes
-```
-
-A collision in THash requires a simultaneous collision in all three, which come from three unrelated designs:
-Merkle–Damgård/SHA-2, sponge/Keccak, and ChaCha-based tree hashing. Joux's multicollision attack bounds the
-generic cost below the sum of the three, but not below the hardest one. THash is used wherever **collision
-resistance** matters: fingerprints, transcripts, message digests.
-
-### 2.3 TKDF: triple KDF (PRF combiner)
+### 2.2 THash: triple hash (collision-resistance combiner)
 
 ```
-TKDF(ikm, label, L):
-    A = HKDF-SHA-512(salt = "U26-TKDF-v1", ikm = ikm, info = label, L)
-    B = KMAC256(key = ikm, data = label, outbits = 8·L, custom = "U26-TKDF-v1")
+THash(x) = SHA-512(x) || SHA3-512(x) || BLAKE3(x, out = 64)        -- 192 bytes
+```
+
+A collision in THash requires a simultaneous collision in all three functions. The three come from unrelated designs:
+Merkle–Damgård (SHA-2), sponge/Keccak (SHA-3) and ChaCha-based tree hashing (BLAKE3). THash is used wherever
+**collision resistance** matters: fingerprints, transcripts and message digests.
+
+### 2.3 KMAC256
+
+KMAC256 is used exactly as defined in NIST SP 800-185:
+
+```
+KMAC256(K, X, L, S) = cSHAKE256(bytepad(encode_string(K), 136) || X || right_encode(L), L, "KMAC", S)
+```
+
+`L` is in bits. Keys of any length are allowed, including the empty key.
+
+### 2.4 TKDF: triple KDF (PRF combiner)
+
+```
+TKDF(ikm, label, L):                                  -- 1 ≤ L ≤ 16320
+    A = HKDF-SHA-512(salt = "U26-TKDF-v1", ikm = ikm, info = label, length = L)        -- RFC 5869
+    B = KMAC256(K = ikm, X = label, L = 8·L, S = "U26-TKDF-v1")
     C = BLAKE3-derive_key(context = "ultimate2026 2026-12-03 TKDF v1",
-                          material = bytes(label) || ikm, out = L)
+                          key_material = bytes(label) || ikm, out = L)
     return A ⊕ B ⊕ C
 ```
 
-`L` ≤ 16320 (the HKDF-SHA-512 limit). TKDF is used wherever **pseudorandomness** matters: combining
-shared secrets and deriving keys. See §10.3 for why XOR is the right combiner here and what it does not guarantee.
+TKDF is used wherever **pseudorandomness** matters: combining shared secrets and deriving keys. §10.3 discusses this choice of combiner.
 
-### 2.4 TMAC: triple MAC
+### 2.5 TMAC: triple MAC
 
 ```
 TMAC(K, x):                       -- K = k_h (64) || k_k (32) || k_b (32), 128 bytes
     return HMAC-SHA-512(k_h, x)[0:32]
-        || KMAC256(k_k, x, outbits = 256, custom = "U26-TMAC-v1")
+        || KMAC256(k_k, x, 256, "U26-TMAC-v1")
         || BLAKE3-keyed(k_b, x, out = 32)                           -- 96-byte tag
 ```
 
-Verification computes all three tags and compares the full 96 bytes in constant time. A forgery has to forge
-all three MACs.
+Verification recomputes all three tags and compares the full 96 bytes in constant time. A forger has to forge all three MACs.
 
-### 2.5 TStream: cascade keystream
+### 2.6 TStream: cascade keystream
 
 ```
-TStream(K, chunk_index i, length n):  -- K = ka(32) || kc(32) || kx(32) || iva(8) || ivc(8) || nx(16), 128 bytes
-    S1 = AES-256-CTR     (ka, counter block = iva || u32(i) || u32(0), n)
-    S2 = Camellia-256-CTR(kc, counter block = ivc || u32(i) || u32(0), n)
+TStream(K, i, n):       -- K = ka(32) || kc(32) || kx(32) || iva(8) || ivc(8) || nx(16), 128 bytes; i = chunk index
+    S1 = AES-256-CTR     (ka, initial counter block = iva || u32(i) || u32(0), n)
+    S2 = Camellia-256-CTR(kc, initial counter block = ivc || u32(i) || u32(0), n)
     S3 = XChaCha20       (kx, nonce = nx || u64(i), initial block counter 0, n)
     return S1 ⊕ S2 ⊕ S3
 ```
 
-The three keys are independent TKDF outputs, so the XOR is a secure stream cipher if any one component is.
-`n` MUST be ≤ 2^24 bytes per chunk index.
+The CTR counter blocks increment as 128-bit big-endian integers (the SP 800-38A standard incrementing function).
+Camellia-256 follows RFC 3713, and XChaCha20 follows draft-irtf-cfrg-xchacha (HChaCha20 subkey, then ChaCha20 with a
+96-bit nonce of `0x00000000 || nonce[16:24]`). The keys are independent, so the XOR is a secure stream cipher if
+any one of the three ciphers is. `n` MUST be at most 2^24 bytes per chunk index.
 
-### 2.6 DEM: chunked encrypt-then-MAC
+### 2.7 DEM: chunked encrypt-then-MAC
 
-Every U26 symmetric payload uses this record layer.
+All U26 symmetric payloads use this record layer.
 
 ```
 DEMKeys(secret, label, binding) = TKDF(secret, label || binding, 256)
-    → K_enc = [0:128] (for TStream), K_mac = [128:256] (for TMAC)
+    → K_enc = [0:128] (TStream key), K_mac = [128:256] (TMAC key)
 
-DEMSeal(K_enc, K_mac, binding, aad, i, final, p):          -- final ∈ {0,1}
+DEMSeal(K_enc, K_mac, binding, aad, i, final, p):          -- final ∈ {0, 1}
     c   = p ⊕ TStream(K_enc, i, len(p))
     tag = TMAC(K_mac, "U26-DEM-v1" || binding || THash(aad) || u32(i) || u8(final) || bytes(c))
     return u8(final) || bytes(c) || tag
-
-DEMOpen: recompute tag over the received fields and compare in constant time. MUST NOT release any
-         plaintext of a chunk before its tag verifies. A stream that ends without a chunk carrying
-         final = 1, or continues after one, MUST be rejected.
 ```
 
-The chunk index `i` starts at 0, increments by 1 and MUST NOT exceed 2^32 − 1. An empty plaintext is a single
-final chunk of length 0.
+`DEMOpen` rejects a `final` byte other than 0 or 1. It then recomputes the tag over the received fields and compares it in constant time. It MUST NOT release any plaintext
+of a chunk before that chunk's tag verifies. A stream that ends without a chunk carrying `final = 1`, or that
+continues after one, MUST be rejected. Chunk indices start at 0, increase by 1 and MUST NOT exceed 2^32 − 1. An
+empty plaintext is a single final chunk of length 0.
 
 ---
 
 ## 3. Algorithm registry
 
-Sizes in bytes. Entries marked ≈ are for primitives that are still being standardized. The binary format
-length-prefixes every component, so sizes are informative and implementations MUST follow the pinned
-specification of each primitive (§12).
+All sizes are in bytes. Post-quantum components are pinned to the implementations in §3.5. Their byte encodings for
+public keys, private keys, signatures and ciphertexts are exactly those of the pinned implementation, under the
+parameter-set name shown in *code font*.
 
 ### 3.1 Signature components (profile `0x0001`, **U26-SIG-MAX**)
 
-| ID | Component | Assumption | Standard | pk | sig |
-|---|---|---|---|---|---|
-| 0x0101 | RSA-4096-PSS (SHA-512, MGF1-SHA-512, salt 64, e = 65537) | Factoring | RFC 8017 | 512 | 512 |
-| 0x0102 | ECDSA P-521 / SHA-512 | ECDLP (NIST) | FIPS 186-5 | 133 | 132 |
-| 0x0103 | ECDSA brainpoolP512r1 / SHA-512 | ECDLP (Brainpool) | RFC 5639 | 129 | 128 |
-| 0x0104 | Ed448 (pure) | ECDLP (Edwards) | RFC 8032 | 57 | 114 |
-| 0x0105 | Ed25519 (pure) | ECDLP (Edwards) | RFC 8032 | 32 | 64 |
-| 0x0106 | BIP-340 Schnorr / secp256k1 | ECDLP (Koblitz) | BIP-340 | 32 | 64 |
-| 0x0107 | SM2 / SM3 | ECDLP (SM2 curve) | GB/T 32918, ISO/IEC 14888-3 | 65 | 64 |
-| 0x0108 | GOST R 34.10-2012 512, paramSetA / Streebog-512 | ECDLP (TC26 curve) | RFC 7091 | 128 | 128 |
-| 0x0109 | BLS12-381 min-pk, basic scheme | co-CDH, pairings | draft-irtf-cfrg-bls-signature | 48 | 96 |
-| 0x0201 | ML-DSA-87 | Module-LWE/SIS | FIPS 204 | 2592 | 4627 |
-| 0x0202 | FN-DSA-1024 (Falcon) | NTRU lattices | FIPS 206 | 1793 | ≈1280 |
-| 0x0203 | HAWK-1024 | Lattice isomorphism | NIST add'l sigs | ≈2440 | ≈1221 |
-| 0x0204 | SLH-DSA-SHAKE-256s | Hash functions only | FIPS 205 | 64 | 29792 |
-| 0x0205 | FAEST-256s | AES as OWF (VOLEitH) | NIST add'l sigs | ≈64 | ≈22000 |
-| 0x0206 | MAYO-5 | Multivariate (UOV family) | NIST add'l sigs | ≈5554 | ≈964 |
-| 0x0207 | CROSS-RSDP(G)-256-small | Restricted syndrome decoding | NIST add'l sigs | ≈106 | ≈22500 |
-| 0x0208 | SQIsign NIST-V | Supersingular isogenies (endomorphism ring) | NIST add'l sigs | ≈129 | ≈292 |
+| ID | Component | Assumption | Standard | pk | sk | sig |
+|---|---|---|---|---|---|---|
+| 0x0101 | RSA-4096-PSS (SHA-512, MGF1-SHA-512, salt 64, e = 65537) | Factoring | RFC 8017 | 512 | 512 | 512 |
+| 0x0102 | ECDSA P-521 / SHA-512 | ECDLP (NIST) | FIPS 186-5 | 133 | 66 | 132 |
+| 0x0103 | ECDSA brainpoolP512r1 / SHA-512 | ECDLP (Brainpool) | RFC 5639 | 129 | 64 | 128 |
+| 0x0104 | Ed448 (pure, empty context) | ECDLP (Curve448) | RFC 8032 | 57 | 57 | 114 |
+| 0x0105 | Ed25519 (pure) | ECDLP (Curve25519) | RFC 8032 | 32 | 32 | 64 |
+| 0x0106 | BIP-340 Schnorr / secp256k1 | ECDLP (SECG Koblitz) | BIP-340 | 32 | 32 | 64 |
+| 0x0107 | SM2 / SM3 | ECDLP (SM2 curve) | GB/T 32918.2, ISO/IEC 14888-3 | 65 | 32 | 64 |
+| 0x0108 | GOST R 34.10-2012 512, paramSetA / Streebog-512 | ECDLP (TC26 curve) | RFC 7091, RFC 7836 | 128 | 64 | 128 |
+| 0x0109 | BLS12-381, min-pk, basic scheme | co-CDH (pairings) | draft-irtf-cfrg-bls-signature-05 | 48 | 32 | 96 |
+| 0x0201 | ML-DSA-87 (pure, empty context) | Module-LWE/SIS | FIPS 204 | 2592 | 32 (seed ξ) | 4627 |
+| 0x0202 | Falcon-1024, padded (*Falcon-padded-1024*) | NTRU lattices | Falcon r3 spec, pending FIPS 206 | 1793 | 2305 | 1280 |
+| 0x0203 | SLH-DSA-SHAKE-256s (pure, empty ctx) (*SLH_DSA_PURE_SHAKE_256S*) | SHA-3/SHAKE | FIPS 205 | 64 | 128 | 29792 |
+| 0x0204 | SLH-DSA-SHA2-256s (pure, empty ctx) (*SLH_DSA_PURE_SHA2_256S*) | SHA-2 | FIPS 205 | 64 | 128 | 29792 |
+| 0x0205 | FAEST-256s (*FAEST-256S*) | AES-256 as OWF (VOLEitH) | NIST add'l sigs r3 | 48 | 48 | 16626 |
+| 0x0206 | FAEST-EM-256s (*FAEST-EM-256S*) | Rijndael-256 Even–Mansour as OWF | NIST add'l sigs r3 | 64 | 64 | 14554 |
+| 0x0207 | MAYO-5 (*MAYO-5*) | Whipped UOV | NIST add'l sigs r3 | 5554 | 40 | 964 |
+| 0x0208 | UOV OV-V, compressed pk and sk (*OV-V-pkc-skc*) | UOV | NIST add'l sigs r3 | 446992 | 32 | 275 |
+| 0x0209 | SNOVA V-K (*SNOVA_V_K*) | Non-commutative-ring UOV | NIST add'l sigs r3 | 1216 | 96 | 896 |
+| 0x020A | QR-UOV 5q31L10 (*QRUOV-5q31L10-shake*) | Quotient-ring UOV | NIST add'l sigs r3 | 58516 | 32 | 807 |
+| 0x020B | MQOM v3 cat-5 (*mqom3_cat5_gf2_shorter_ct*) | Plain MQ (MPCitH) | NIST add'l sigs r3 | 104 | 144 | 10836 |
+| 0x020C | SDitH v3 L5 (*SDitH3-L5-gf2-short*) | Syndrome decoding (MPCitH) | NIST add'l sigs r3 | 132 | 275 | 15147 |
+| 0x020D | CROSS-RSDP(G)-256-small (*cross-rsdpg-256-small*) | Restricted syndrome decoding | CROSS v2.2 (NIST r2) | 106 | 64 | 36454 |
+| 0x020E | SQIsign level 5 (*SQIsign-p664-17*) | Supersingular isogenies (endomorphism ring) | NIST add'l sigs r3 | 169 | 549 | 406 |
 
-**Composite public key ≈ 13.9 KB · composite signature ≈ 84.5 KB.**
+**Composite public key ≈ 518.7 KB (UOV accounts for 86 % of it) · composite signature ≈ 164.2 KB.**
 
-You wrote "P-512": the NIST curve is P-521, and that is what this profile uses.
+UOV, MAYO, SNOVA and QR-UOV share the oil-and-vinegar trapdoor, but each adds structure of its own. A structural attack
+on one does not carry over to the others, while a break of plain UOV would break all four. UOV itself is therefore the
+conservative anchor of the family, and the other three are extra coverage.
 
 ### 3.2 KEM components (profile `0x0002`, **U26-KEM-MAX**)
 
-| ID | Component | Assumption | Standard | pk | ct | ss |
-|---|---|---|---|---|---|---|
-| 0x1101 | RSA-4096-KEM (e = 65537) | Factoring (RSA) | ISO/IEC 18033-2, RFC 5990 | 512 | 512 | 512 |
-| 0x1102 | DH-KEM ffdhe8192 | Finite-field DLP | RFC 7919 | 1024 | 1024 | 1024 |
-| 0x1103 | DH-KEM P-521 | ECDLP (NIST) | SP 800-56A | 133 | 133 | 66 |
-| 0x1104 | DH-KEM brainpoolP512r1 | ECDLP (Brainpool) | RFC 5639 | 129 | 129 | 64 |
-| 0x1105 | DH-KEM X448 | ECDLP (Curve448) | RFC 7748 | 56 | 56 | 56 |
-| 0x1106 | DH-KEM X25519 | ECDLP (Curve25519) | RFC 7748 | 32 | 32 | 32 |
-| 0x1107 | DH-KEM SM2 curve | ECDLP (SM2) | GB/T 32918.3 | 65 | 65 | 32 |
-| 0x1108 | DH-KEM GOST 512 paramSetA | ECDLP (TC26) | RFC 7836 | 128 | 128 | 64 |
-| 0x1201 | ML-KEM-1024 | Module-LWE | FIPS 203 | 1568 | 1568 | 32 |
-| 0x1202 | FrodoKEM-1344-SHAKE | Plain LWE (unstructured) | ISO/IEC 18033-2 amd. | 21520 | 21632 | 32 |
-| 0x1203 | NTRU-HPS-4096-821 | NTRU | NTRU round-3 spec | 1230 | 1230 | 32 |
-| 0x1204 | sntrup1277 | NTRU Prime (large Galois group ring) | NTRU Prime spec | 1847 | 1975 | 32 |
-| 0x1205 | HQC-256 | Quasi-cyclic codes (Hamming) | NIST (selected 2025) | ≈7245 | ≈14421 | ≈64 |
-| 0x1206 | BIKE-L5 | QC-MDPC codes | BIKE spec | 5122 | 5154 | 32 |
-| 0x1207 | Classic McEliece mceliece8192128 | Binary Goppa codes | ISO/IEC 18033-2 amd. | 1357824 | 208 | 32 |
+| ID | Component | Assumption | Standard | pk | sk | ct | ss |
+|---|---|---|---|---|---|---|---|
+| 0x1101 | RSA-4096-KEM (e = 65537) | Factoring (RSA) | ISO/IEC 18033-2, RFC 5990 | 512 | 512 | 512 | 512 |
+| 0x1102 | DH-KEM ffdhe8192 | Finite-field DLP | RFC 7919 | 1024 | 128 | 1024 | 1024 |
+| 0x1103 | DH-KEM P-521 | ECDLP (NIST) | SP 800-56A | 133 | 66 | 133 | 66 |
+| 0x1104 | DH-KEM brainpoolP512r1 | ECDLP (Brainpool) | RFC 5639 | 129 | 64 | 129 | 64 |
+| 0x1105 | DH-KEM X448 | ECDLP (Curve448) | RFC 7748 | 56 | 56 | 56 | 56 |
+| 0x1106 | DH-KEM X25519 | ECDLP (Curve25519) | RFC 7748 | 32 | 32 | 32 | 32 |
+| 0x1107 | DH-KEM SM2 curve | ECDLP (SM2) | GB/T 32918 | 65 | 32 | 65 | 32 |
+| 0x1108 | DH-KEM GOST 512 paramSetA | ECDLP (TC26) | RFC 7836 | 128 | 64 | 128 | 64 |
+| 0x1201 | ML-KEM-1024 | Module-LWE | FIPS 203 | 1568 | 64 (seed d‖z) | 1568 | 32 |
+| 0x1202 | FrodoKEM-1344-SHAKE (salted) (*FrodoKEM-1344-SHAKE*) | Plain LWE | ISO 18033-2 proposal 2023 | 21520 | 43088 | 21696 | 32 |
+| 0x1203 | NTRU-HPS-4096-821 (*NTRU-HPS-4096-821*) | NTRU | NTRU r3 spec | 1230 | 1590 | 1230 | 32 |
+| 0x1204 | sntrup1277 | NTRU Prime | NTRU Prime r3 spec | 2067 | 3059 | 1847 | 32 |
+| 0x1205 | HQC level 5 (*HQC-5*, v5.1.0) | Quasi-cyclic codes (Hamming) | NIST (selected 2025) | 7237 | 32 | 14421 | 32 |
+| 0x1206 | BIKE-L5 (*BIKE-L5*, v5.1) | QC-MDPC codes | BIKE spec | 5122 | 16494 | 5154 | 32 |
+| 0x1207 | Classic McEliece mceliece8192128 (*Classic-McEliece-8192128*) | Binary Goppa codes | Classic McEliece r4 spec | 1357824 | 14120 | 208 | 32 |
 
-**Composite public key ≈ 1.40 MB (Classic McEliece accounts for 97 % of it) · composite ciphertext ≈ 48.3 KB per recipient.**
+**Composite public key ≈ 1.40 MB (Classic McEliece accounts for 97 % of it) · composite ciphertext ≈ 48.3 KB.**
 
-### 3.3 DH (NIKE) components (profile `0x0003`, **U26-NIKE-MAX**)
+### 3.3 NIKE components (profile `0x0003`, **U26-NIKE-MAX**)
 
-U26-DH needs primitives that support non-interactive key agreement: both parties derive the same secret from
-their own private key and the peer's public key. Every classical DH group qualifies. **CSIDH is the only
-post-quantum primitive with this property**, so it is included despite its cost and debated parameters.
+A non-interactive key agreement (NIKE) is a primitive where each party derives the same secret from its own private key
+and the peer's public key, with no message exchange. Every classical DH group qualifies. **CSIDH is the only post-quantum
+primitive with this property.** It is included at a size chosen for conservative quantum security.
 
-| ID | Component | Assumption | pk | Z |
-|---|---|---|---|---|
-| 0x2101 | ffdhe8192 | Finite-field DLP | 1024 | 1024 |
-| 0x2102 | P-521 ECDH | ECDLP (NIST) | 133 | 66 |
-| 0x2103 | brainpoolP512r1 ECDH | ECDLP (Brainpool) | 129 | 64 |
-| 0x2104 | X448 | ECDLP (Curve448) | 56 | 56 |
-| 0x2105 | X25519 | ECDLP (Curve25519) | 32 | 32 |
-| 0x2106 | SM2-curve ECDH | ECDLP (SM2) | 65 | 32 |
-| 0x2107 | GOST 512 paramSetA ECDH (VKO-style) | ECDLP (TC26) | 128 | 64 |
-| 0x2201 | CSIDH-4096 | Commutative supersingular isogenies (group action) | 512 | 512 |
+| ID | Component | Assumption | pk | sk | Z |
+|---|---|---|---|---|---|
+| 0x2101 | ffdhe8192 | Finite-field DLP | 1024 | 128 | 1024 |
+| 0x2102 | P-521 ECDH | ECDLP (NIST) | 133 | 66 | 66 |
+| 0x2103 | brainpoolP512r1 ECDH | ECDLP (Brainpool) | 129 | 64 | 64 |
+| 0x2104 | X448 | ECDLP (Curve448) | 56 | 56 | 56 |
+| 0x2105 | X25519 | ECDLP (Curve25519) | 32 | 32 | 32 |
+| 0x2106 | SM2-curve ECDH | ECDLP (SM2) | 65 | 32 | 32 |
+| 0x2107 | GOST 512 paramSetA ECDH | ECDLP (TC26) | 128 | 64 | 64 |
+| 0x2201 | CSIDH-4096 (§3.6) | Commutative isogeny group action | 512 | 53 | 512 |
 
-**Composite DH public key ≈ 2.1 KB.**
+**Composite NIKE public key ≈ 2.1 KB.**
 
-Ephemeral KEM profile `0x0004` (**U26-KEM-EPH**) is used only inside U26-HS. It is U26-KEM-MAX
-**without** RSA-4096-KEM and Classic McEliece, the two components whose key generation is too slow to run
-per handshake: 0x1102–0x1108 and 0x1201–0x1206.
-pk ≈ 40.1 KB, ct ≈ 47.5 KB. Both excluded primitives still protect every handshake, because U26-HS also
-encapsulates to the responder's static U26-KEM-MAX key (§7.3).
+### 3.4 Ephemeral KEM profile (`0x0004`, **U26-KEM-EPH**)
+
+This profile is used only inside U26-HS. It is U26-KEM-MAX **without** RSA-4096-KEM (0x1101) and Classic McEliece (0x1207),
+the two components whose key generation is too slow to run on every handshake: pk ≈ 40.3 KB, ct ≈ 47.5 KB. Both excluded
+components still protect every handshake, because U26-HS also encapsulates to the responder's static U26-KEM-MAX key (§7.3).
+
+### 3.5 Pinned implementations
+
+| Components | Pinned to |
+|---|---|
+| 0x0202–0x020E, 0x1202, 0x1203, 0x1205–0x1207 | **liboqs** commit `7a3ace82dff5e2f70a70da49fa382eef4106c086` (tag `0.17.0-rc1`), algorithm names as in the tables |
+| 0x0201 ML-DSA-87, 0x1201 ML-KEM-1024 | FIPS 203/204, which any conformant implementation meets. ML-DSA private keys are the 32-byte seed ξ. ML-KEM private keys are the 64-byte seed `d \|\| z`. |
+| 0x1204 sntrup1277 | **libntruprime-20260717** (`ntruprime_kem_sntrup1277_*`) |
+| Classical | the standards cited, with the conventions in §4.3 |
+
+Each pin fixes the byte formats. Any implementation that produces and accepts the same bytes conforms. Moving a pin to a
+different version of the primitive, for example final FIPS 206 FN-DSA instead of Falcon-padded-1024, requires a new
+component ID and therefore a new profile.
+
+### 3.6 CSIDH-4096 parameters
+
+U26 uses the CSIDH-4096 prime of SQALE (Chávez-Saab, Chi-Domínguez, Jaques, Rodríguez-Henríquez, 2022). SQALE applies ±1 exponents to only the 221 smallest primes. U26 applies them to all 417, which gives a key space of 2^417, roughly doubles the cost of each group action, and leaves the quantum attack cost unchanged, since that depends on p.
+
+- `L` = (ℓ_1, …, ℓ_417): the first 418 odd primes (3, 5, 7, …, 2897), **excluding 1151**, in ascending order.
+- `p = 4 · ∏ ℓ_i − 1`. This is a 4095-bit prime with p ≡ 3 (mod 8).
+- Base curve: E_0 : y² = x³ + x, the Montgomery coefficient A = 0.
+- Private key: e ∈ {−1, +1}^417, encoded in 53 bytes. Bit `k` of the encoding (`(sk[k >> 3] >> (k & 7)) & 1`)
+  is 1 if e_k = +1 and 0 if e_k = −1. Bits 417–423 (the seven high bits of the last byte) MUST be zero.
+- Public key and shared value: the Montgomery coefficient A ∈ [0, p) of the resulting curve, encoded as `I2OSP(A, 512)`.
+- The group action `[e] ⋆ E_A` is the standard CSIDH action, computed with any correct algorithm. The output is
+  canonical. A positive exponent means an isogeny with kernel in E[ℓ_i] ∩ E(F_p), that is, generated by a point with
+  x³ + Ax² + x a square. A negative exponent uses the twist.
+- **Validation** of a received A: reject unless 0 ≤ A < p and A ≠ ±2. Then reject unless E_A is supersingular, using
+  the CSIDH paper's Algorithm 3 order test: find a point whose order has a divisor greater than 4√p. A point
+  for which some [ℓ_i]·[(p+1)/ℓ_i]P ≠ O proves that the curve is not supersingular. If 32 random points all end
+  inconclusive, reject.
+- The shared value of CSIDH has no further output check. A = 0 is a legitimate curve.
 
 ---
 
@@ -221,8 +288,8 @@ Header = "U26!" || u8(version = 0x01) || u8(type)
 | 0x06 | Encrypted message |
 | 0x07 | Key bundle |
 | 0x08 | Protected (passphrase-encrypted) private key |
-| 0x09 | DH public key |
-| 0x0A | DH private key |
+| 0x09 | NIKE public key |
+| 0x0A | NIKE private key |
 | 0x0B | Handshake message |
 
 ### 4.1 Composite public key (types 0x01, 0x03, 0x09)
@@ -232,10 +299,11 @@ PublicKey = Header || u16(profile) || u16(n) || n × ( u16(alg_id) || bytes(pk_i
 ```
 
 - Components MUST appear in strictly ascending `alg_id` order and MUST be exactly the profile's set.
-- Each `pk_i` uses the component's canonical encoding (§4.3) and MUST pass that component's full public-key
-  validation on import (§10.6).
+- The object type MUST match the profile's role: SIG profiles use types 0x01/0x02, KEM profiles 0x03/0x04, and NIKE
+  profiles 0x09/0x0A.
+- Each `pk_i` uses the component's canonical encoding (§3, §4.3), and MUST pass that component's validation on import (§10.6).
 
-**Fingerprint:** `fpr(PK) = THash("U26-fpr-v1" || PublicKey)`, 192 bytes.
+**Fingerprint:** `fpr(X) = THash("U26-fpr-v1" || X)` for any serialized object `X`. It is 192 bytes.
 **Display key ID** (for humans only, never for security decisions): `hex(SHA3-256(fpr)[0:16])`.
 
 ### 4.2 Composite private key (types 0x02, 0x04, 0x0A)
@@ -244,51 +312,45 @@ PublicKey = Header || u16(profile) || u16(n) || n × ( u16(alg_id) || bytes(pk_i
 PrivateKey = Header || u16(profile) || bytes(PublicKey) || secret(64) || u16(n) || n × ( u16(alg_id) || bytes(sk_i) )
 ```
 
-- `secret` is 64 bytes from `rng(64)`. Signing keys use it for hedging (§5.2), KEM keys for implicit rejection (§6.3),
-  DH keys for hedging ephemeral generation.
-- `sk_i` uses the seed form where the standard defines one (ML-KEM `d||z`, ML-DSA `ξ`, Ed25519/Ed448 seed,
-  X25519/X448 scalar, SLH-DSA `SK.seed||SK.prf||PK.seed||PK.root`). Otherwise it uses the primitive's
-  reference private-key encoding (RSA: DER `RSAPrivateKey` with CRT parameters; ECC: fixed-length big-endian scalar).
-- Including the full public key costs space but spares recomputation. Classic McEliece key generation takes
-  seconds and SLH-DSA public-key derivation is expensive. On load, implementations MUST check
-  that every `sk_i` matches its `pk_i`.
+- `secret` is `rng(64)`. It hedges signing (§5.2) and keys implicit rejection (§6.3).
+- `sk_i` uses the encoding in the §3 tables and §4.3.
+- On load, implementations MUST check that the public key's profile matches and that the component lists agree. They
+  SHOULD also check that every `sk_i` matches its `pk_i`, for example with a sign-and-verify or encapsulate-and-decapsulate
+  round trip.
 
-### 4.3 Canonical component encodings (classical)
+### 4.3 Canonical classical encodings
 
-| Component | pk | sig / ct |
-|---|---|---|
-| RSA-4096 | `I2OSP(n, 512)`, top bit set; `e` is fixed at 65537 and not encoded | `I2OSP(s, 512)` |
-| ECDSA / ECDH NIST, Brainpool, SM2 | SEC1 uncompressed `0x04 \|\| X \|\| Y` | ECDSA: `r \|\| s`, each fixed-length big-endian |
-| GOST 512 | `X \|\| Y`, each 64-byte **big-endian** (U26's own convention; reverse bytes when talking to GOST-native little-endian APIs) | `r \|\| s`, each 64-byte big-endian |
-| Ed25519/Ed448, X25519/X448, BIP-340 | as in their RFC/BIP | as in their RFC/BIP |
-| BLS12-381 | compressed G1 point (48) | compressed G2 point (96) |
-| ffdhe8192 | `I2OSP(y, 1024)` | `I2OSP(y_eph, 1024)` |
-| CSIDH-4096 | Montgomery coefficient `A`, `I2OSP(A, 512)` | — |
+| Component | pk | sk | sig / ct / Z |
+|---|---|---|---|
+| RSA-4096 (sig and KEM) | `I2OSP(n, 512)`. n is exactly 4096 bits; e = 65537 is implied. | `I2OSP(p, 256) \|\| I2OSP(q, 256)` with p > q. d = e⁻¹ mod lcm(p−1, q−1). | `I2OSP(·, 512)` |
+| ECDSA and ECDH on P-521, brainpoolP512r1 and SM2 | SEC1 uncompressed `0x04 \|\| X \|\| Y` | `I2OSP(d, field size)` | sig `r \|\| s`, ECDH Z = x-coordinate, each `I2OSP(·, field size)` |
+| GOST 512 paramSetA | `I2OSP(X, 64) \|\| I2OSP(Y, 64)` (big-endian: U26's own convention) | `I2OSP(d, 64)` | sig `I2OSP(r, 64) \|\| I2OSP(s, 64)`, Z = `I2OSP(x, 64)` |
+| Ed25519, Ed448, X25519, X448 | RFC 8032 / RFC 7748 | RFC 8032 / RFC 7748 private keys | RFC encodings |
+| BIP-340 | 32-byte x-only | 32-byte secret | 64-byte signature |
+| BLS12-381 | compressed G1 point (48) | `I2OSP(sk, 32)` | compressed G2 point (96) |
+| ffdhe8192 | `I2OSP(y, 1024)` | `I2OSP(x, 128)`, 1 ≤ x < 2^1024 | `I2OSP(·, 1024)` |
 
-Post-quantum components use the byte encodings defined in their own specifications.
+**Curve parameters:** P-521 (FIPS 186-5), brainpoolP512r1 (RFC 5639), secp256k1 (SEC 2), SM2 (GB/T 32918.5,
+"sm2p256v1"), GOST `id-tc26-gost-3410-12-512-paramSetA` (RFC 7836, cofactor 1).
 
 ---
 
-## 5. U26-SIG — signatures
+## 5. U26-SIG: signatures
 
 ### 5.1 Message representative
 
-Signatures are detached and support streaming. Signer and verifier both compute:
+Signatures are detached and the message can be streamed.
 
 ```
-μ  = THash( "U26-SIG-v1 msg" || R || m )                       -- one pass over m feeds all 3 hashes
-M' = "U26-SIG-v1" || u16(profile) || fpr(PK) || u8(len(ctx)) || ctx || R || μ
-input_i = "U26-SIG-v1/" || u16(alg_id_i) || M'
+μ        = THash( "U26-SIG-v1 msg" || R || m )
+M'       = "U26-SIG-v1" || u16(profile) || fpr(PK) || u8(len(ctx)) || ctx || R || μ
+input_i  = "U26-SIG-v1/" || u16(alg_id_i) || M'
 ```
 
-- `ctx` is an application context string of 0–255 bytes. It is **not** stored in the signature: the
-  verifier supplies the context it expects. This prevents signatures from being moved across protocols.
-- `R` is a 64-byte per-signature randomizer. Randomized hashing (Halevi–Krawczyk) means an attacker who can
-  find hash collisions still cannot get a chosen pair signed, because `R` is unpredictable to them.
-- Binding `fpr(PK)` into `M'` binds every component signature to the whole composite key. A valid
-  component signature cannot be lifted into another composite key, and the composite cannot be stripped
-  down to fewer components.
-- The per-component prefix separates domains between components.
+- `ctx` is an application context of 0–255 bytes. It is **not** stored in the signature: the verifier supplies the
+  context it expects.
+- `R` is a 64-byte per-signature randomizer, which gives randomized hashing (Halevi–Krawczyk).
+- `fpr(PK)` binds every component signature to the whole composite key, which blocks stripping and key substitution.
 
 ### 5.2 Signing
 
@@ -296,99 +358,109 @@ input_i = "U26-SIG-v1/" || u16(alg_id_i) || M'
 Sign(SK, m, ctx):
     R = TKDF(SK.secret || rng(64), "U26-SIG-v1 randomizer", 64)
     compute μ, M'
-    for each component i in ascending alg_id:
-        σ_i = Sign_i(sk_i, input_i)          -- per-component rules below
-        if Verify_i(pk_i, input_i, σ_i) fails: retry Sign_i (randomized components) up to 3 times, else ABORT
+    for each component i, in ascending alg_id order:
+        σ_i = Sign_i(sk_i, input_i)
+        if not Verify_i(pk_i, input_i, σ_i): retry Sign_i up to 3 times, else ABORT
     return Header(0x05) || u16(profile) || fpr(PK) || R || u16(n) || n × ( u16(alg_id_i) || bytes(σ_i) )
 ```
 
-The sign-then-verify check is **mandatory**. It is the defense against fault attacks on RSA-CRT, ECDSA,
-ML-DSA and FN-DSA, where a single faulty signature can leak the key. On ABORT, nothing is output, partial
-signatures included.
-
-Per-component rules:
+The sign-then-verify check is mandatory. On ABORT nothing is output.
 
 | Component | How `input_i` is signed |
 |---|---|
-| RSA-PSS | EMSA-PSS with SHA-512, MGF1-SHA-512, 64-byte salt; RSA-CRT with blinding |
-| ECDSA (P-521, Brainpool) | SHA-512; nonce derived as in RFC 6979 **plus** 32 bytes of `rng` mixed in (hedged) |
-| Ed448 / Ed25519 | pure mode, empty context |
-| BIP-340 | message = `SHA-256("U26-SIG-v1/BIP340" tagged-hash of input_i)`; `aux_rand` = `rng(32)` |
-| SM2 | SM3 with `Z_A` computed using ID = `"ultimate2026"`; hedged nonce |
-| GOST 2012-512 | Streebog-512; hedged nonce |
-| BLS | basic scheme, ciphersuite `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_NUL_` |
-| ML-DSA-87, SLH-DSA, FN-DSA | pure (non-prehash) mode, empty context, hedged/randomized variant |
-| HAWK, FAEST, MAYO, CROSS, SQIsign | as specified by the pinned submission, message = `input_i` |
+| RSA-PSS | RSASSA-PSS-SIGN(input_i): EMSA-PSS with SHA-512, MGF1-SHA-512 and a 64-byte random salt |
+| ECDSA (P-521, brainpool) | ECDSA over SHA-512(input_i). The nonce is random or hedged (RFC 6979 §3.6 with fresh additional data). |
+| Ed448, Ed25519 | RFC 8032 pure mode. Ed448 uses an empty context. |
+| BIP-340 | `msg32 = SHA-256(t \|\| t \|\| input_i)` with `t = SHA-256("U26-SIG-v1/BIP340")`. Then BIP-340 `Sign(sk, msg32, aux_rand = rng(32))`. |
+| SM2 | GB/T 32918.2 with ID = `"ultimate2026"` (ENTL = 96). `Z_A = SM3(ENTL \|\| ID \|\| a \|\| b \|\| x_G \|\| y_G \|\| x_A \|\| y_A)`, `e = SM3(Z_A \|\| input_i)`. |
+| GOST 2012-512 | `h = Streebog-512(input_i)` (§5.4), `e = OS2IP(reverse(h)) mod q`, and `e = 1` if that gives 0. Then the standard GOST signature: `C = kP`, `r = x_C mod q`, `s = (r·d + k·e) mod q`, with k random and r, s ≠ 0. |
+| BLS | `CoreSign` with ciphersuite `BLS_SIG_BLS12381G2_XMD:SHA-256_SSWU_RO_NUL_` |
+| ML-DSA-87 | FIPS 204 ML-DSA.Sign, pure, ctx = empty, hedged |
+| SLH-DSA (both) | FIPS 205 slh_sign, pure, ctx = empty, randomized |
+| liboqs components | `OQS_SIG_sign(input_i)` |
 
 ### 5.3 Verification
 
 ```
 Verify(PK, m, ctx, Sig):
-    parse Sig canonically; reject on any trailing or missing bytes
+    parse Sig canonically; reject on missing or trailing bytes
     reject unless Sig.profile == PK.profile and Sig.fpr == fpr(PK)
-    reject unless the component list equals PK's exact list (ids, order, count)
-    compute μ, M' with Sig.R and the caller-supplied ctx
+    reject unless the component list equals PK's exactly (ids, order, count)
+    compute μ, M' from Sig.R and the caller-supplied ctx
     for each i: reject unless Verify_i(pk_i, input_i, σ_i)
     return VALID
 ```
 
-Validity is a strict **AND**: all components must verify. There is no "k-of-n" mode, and implementations MUST NOT
-provide one.
+The rule is strict **AND**. There is no k-of-n mode, and implementations MUST NOT offer one. ECDSA, SM2 and GOST verifiers
+MUST reject r or s outside [1, q−1]. Ed25519 and Ed448 verifiers MUST reject non-canonical S.
+
+### 5.4 Streebog byte order
+
+Streebog-512 (RFC 6986) is used with the conventional byte order of hash APIs, as used by gogost, OpenSSL's
+gost-engine and gostcrypto: message bytes in order, and the digest as the byte string those APIs return. Check: for the
+63-byte message `"012345678901234567890123456789012345678901234567890123456789012"` (M1 of RFC 6986), the digest is
+`1b54d01a4af5b9d5cc3d86d68d285462b19abc2475222f35c085122be4ba1ffa00ad30f8767b3a82384c6574f024c311e2a481332b08ef7f41797891c1646f48`.
+RFC 6986 prints the same value as the number `0x486f64c1…1a1ad0541b`. In other words, the digest byte string is
+little-endian. That is why §5.2 computes `e = OS2IP(reverse(h))`: it gives exactly the GOST R 34.10-2012 integer α.
 
 ---
 
-## 6. U26-KEM and U26-ENC — encryption
+## 6. U26-KEM and U26-ENC: encryption
 
 ### 6.1 Component KEMs
 
-**DH-KEM** (0x1102–0x1108), for a group with generator-based keygen `KG` and shared-value function `DH`:
+**DH-KEM** (0x1102–0x1108):
 
 ```
-Encap(pk):  (e, E) = KG();  Z = DH(e, pk);  return (ct = E, ss = Z)
+Encap(pk):     (e, E) = KeyGen();  Z = DH(e, pk);  return (ct = E, ss = Z)
 Decap(sk, ct): validate ct as a public key of the group; Z = DH(sk, ct); return Z
 ```
 
-`Z` is the fixed-length encoding: the x-coordinate for Weierstrass curves, the RFC 7748 output for X25519/X448,
-`I2OSP(·, 1024)` for FFDH. Validation (§10.6) covers on-curve and subgroup checks, the
-`2 ≤ y ≤ p−2 ∧ y^q ≡ 1` check for ffdhe8192, and rejecting an all-zero X25519/X448 output and identity
-results. FFDH exponents are 1024 bits, uniform and nonzero.
+`Z` is fixed-length:
 
-**RSA-KEM** (0x1101): `Encap`: `z` uniform in `[2, n−2]`, `ct = I2OSP(z^65537 mod n, 512)`,
-`ss = I2OSP(z, 512)`. `Decap`: reject unless `2 ≤ c ≤ n−2`, then `z = c^d mod n` (CRT, blinded, result checked).
+- Weierstrass curves: the x-coordinate.
+- X25519 and X448: the RFC 7748 output. An all-zero result is an error.
+- FFDH: `I2OSP(y^x mod p, 1024)`. Private exponents are uniform in [1, 2^1024).
+
+Also an error: a Weierstrass result equal to the identity, and an FFDH result in {0, 1, p−1}.
+
+**RSA-KEM** (0x1101):
+
+- `Encap`: draw z uniformly from [2, n−2]. Then `ct = I2OSP(z^65537 mod n, 512)` and `ss = I2OSP(z, 512)`.
+- `Decap`: an error if `c ∉ [2, n−2]`. Otherwise `z = c^d mod n`.
+
 RSA-OAEP and PKCS#1 v1.5 encryption MUST NOT be used.
 
-**Post-quantum KEMs** (0x12xx): as in their standards. All of them already apply implicit rejection.
+**Post-quantum KEMs** (0x12xx) work as in their pinned implementations. They already apply implicit rejection.
 
 ### 6.2 Composite encapsulation
 
 ```
 Encap(PK):
     for each i (ascending alg_id): (ct_i, ss_i) = Encap_i(pk_i)
-    T  = "U26-KEM-v1" || u16(profile) || fpr(PK)
-         || for each i: u16(alg_id_i) || bytes(ct_i) || bytes(ss_i)
+    T  = "U26-KEM-v1" || u16(profile) || fpr(PK) || for each i: u16(alg_id_i) || bytes(ct_i) || bytes(ss_i)
     MS = TKDF(T, "U26-KEM-v1 combine", 64)
     CT = u16(n) || n × ( u16(alg_id_i) || bytes(ct_i) )
     return (CT, MS)
 ```
 
-`MS` depends on every `ss_i`, every `ct_i` and the full public key. It stays pseudorandom as long as at least one
-component is IND-CCA secure and TKDF is a PRF in its input. Binding ciphertexts and the key
-fingerprint stops mix-and-match attacks across components.
+`MS` depends on every `ss_i`, every `ct_i` and the whole public key. This is the "concatenate everything" combiner of
+Giacon–Heuer–Poettering. It is IND-CCA if at least one component is IND-CCA and TKDF is a PRF.
 
 ### 6.3 Composite decapsulation with implicit rejection
 
 ```
 Decap(SK, CT):
-    reject explicitly only on structural errors (wrong count, ids, order or lengths: public information)
+    reject explicitly only on structural errors: wrong count, ids, order or lengths (all public information)
     for each i:
         ss_i = Decap_i(sk_i, ct_i)
-        if Decap_i signals an error (invalid point, out-of-range RSA value, …):
-            ss_i = KMAC256(SK.secret, u16(alg_id_i) || ct_i, outbits = 8·len_ss_i, custom = "U26 implicit reject")
-    rebuild T exactly as in Encap; return MS = TKDF(T, "U26-KEM-v1 combine", 64)
+        if Decap_i signals an error:
+            ss_i = TKDF(SK.secret, "U26-KEM-v1 implicit-reject" || u16(alg_id_i) || ct_i, len_ss_i)
+    rebuild T as in Encap and return MS = TKDF(T, "U26-KEM-v1 combine", 64)
 ```
 
-Errors are absorbed so that the only observable failure is the TMAC check downstream. Decapsulation MUST run every
-component whatever happened earlier, and MUST NOT branch observably on secret-dependent results.
+Decapsulation MUST run every component, and MUST NOT branch observably on secret-dependent results. The only failure an
+attacker can observe is the TMAC check that follows.
 
 ### 6.4 U26-ENC message format (multi-recipient)
 
@@ -398,154 +470,169 @@ EncMessage = Header(0x06)
            || u16(r) || r × RecipientEntry
            || Chunk*                                    -- DEMSeal records
 
-RecipientEntry = recipient_fpr(192)        -- fpr of recipient KEM key, or 192 zero bytes (anonymous)
-               || CT                         -- composite KEM ciphertext (§6.2)
+RecipientEntry = recipient_fpr(192)     -- fpr(recipient KEM PublicKey), or 192 zero bytes (anonymous)
+               || CT                     -- §6.2
                || wrapped_cek(64) || wrap_tag(96)
 ```
 
-`chunk_size` MUST be a power of two between 2^16 and 2^24. The default is 2^20.
-`HeaderBytes` is everything before the first chunk.
+- `chunk_size` MUST be a power of two from 2^16 to 2^24. The default is 2^20.
+- `r` MUST be at least 1.
+- `HeaderBytes` is everything before the first chunk.
+- `kem_profile` MUST be U26-KEM-MAX (0x0002). U26-KEM-EPH is not valid here.
+- Every non-final chunk MUST hold exactly `chunk_size` plaintext bytes. The final chunk holds 0 to `chunk_size` bytes.
+  Decryptors MUST reject any other length.
+- An encryptor MUST NOT emit an empty final chunk unless the plaintext is empty. When the plaintext length is a
+  positive multiple of `chunk_size`, the last full chunk is the final one. Decryptors MUST nevertheless accept an empty
+  final chunk after full chunks, which streaming encryptors that cannot look ahead may produce.
 
 **Encrypt(recipients, m, aad):**
 
 ```
-CEK = TKDF(rng(64) || nonce, "U26-ENC-v1 cek", 64)              -- nonce = rng(32)
-for each recipient j (index j = 0 … r−1):
-    (CT_j, MS_j) = Encap(PK_j)
-    W  = TKDF(MS_j, "U26-ENC-v1 wrap" || u16(j), 64 + 128)
+nonce = rng(32)
+CEK   = TKDF(rng(64) || nonce, "U26-ENC-v1 cek", 64)
+for each recipient j = 0 … r−1:
+    (CT_j, MS_j)  = Encap(PK_j)
+    W             = TKDF(MS_j, "U26-ENC-v1 wrap" || u16(j), 192)
     wrapped_cek_j = CEK ⊕ W[0:64]
     wrap_tag_j    = TMAC(W[64:192], "U26-ENC-v1 wrap" || u16(j) || wrapped_cek_j)
-H  = THash(HeaderBytes)
+H              = THash(HeaderBytes)
 (K_enc, K_mac) = DEMKeys(CEK, "U26-ENC-v1 dem", H)
-split m into chunk_size chunks; emit DEMSeal(K_enc, K_mac, H, aad, i, final, chunk_i)
+chunks         = DEMSeal(K_enc, K_mac, H, aad, i, final_i, m_i) for each chunk i
 ```
-
-Each `MS_j` is used once, so a one-time pad plus a one-time TMAC is a sound wrap. Header integrity
-comes from `H`: changing any header byte (recipient list, chunk size, nonce) changes the DEM keys, so every
-chunk tag fails.
 
 **Decrypt(SK, EncMessage, aad):**
 
-1. Find the entry whose `recipient_fpr == fpr(PK)`. If there is none, try the anonymous entries in order.
-2. `MS = Decap(SK, CT_j)`, then derive `W`. Check `wrap_tag_j`. On failure, try the next candidate or reject.
-3. `CEK = wrapped_cek_j ⊕ W[0:64]`, derive the DEM keys from `H`, then open the chunks in order (§2.6).
+1. Candidate entries are every entry whose `recipient_fpr` equals `fpr(PK)`, in order, followed by every anonymous entry, in order.
+2. For each candidate: compute `MS = Decap(SK, CT_j)` and `W`, then check `wrap_tag_j`. Stop at the first match.
+   If no candidate matches, reject.
+3. Compute `CEK = wrapped_cek_j ⊕ W[0:64]`, derive the DEM keys with `H`, and open the chunks in order (§2.7).
 
-**Signed and encrypted messages:** sign the plaintext with U26-SIG, using `ctx = "U26-signcrypt"` and with
-`m = THash of the sorted recipient fingerprints || plaintext`. Encrypt the plaintext and the signature together
-with U26-ENC. Binding the recipients stops surreptitious forwarding.
+**Signed and encrypted messages:**
+
+1. Let `F` be the `recipient_fpr` fields exactly as they will appear in the RecipientEntries. Anonymous entries
+   contribute 192 zero bytes, and duplicates are kept.
+2. Sort `F` lexicographically and concatenate the fields with no prefixes.
+3. Sign `THash(concatenation) || plaintext` with `ctx = "U26-signcrypt-v1"`.
+4. Encrypt `bytes(Signature) || plaintext` with U26-ENC.
+
+The recipient recomputes `F` from the decrypted message's header and verifies the signature with the sender's key.
 
 ---
 
-## 7. U26-DH — key agreement
+## 7. U26-DH: key agreement
 
 ### 7.1 U26-NIKE: static non-interactive agreement
 
-Two parties with U26-NIKE-MAX key pairs `(skA, PKA)` and `(skB, PKB)` both compute:
-
 ```
-NIKE(sk_self, PK_peer):
-    validate PK_peer (every component, §10.6)
-    for each i: Z_i = DH_i(sk_self_i, pk_peer_i)              -- reject if identity / all-zero
-    (F_lo, F_hi) = sort(fpr(PK_self), fpr(PK_peer))            -- lexicographic, both sides get the same order
+NIKE(SK_self, PK_peer):
+    validate PK_peer completely (§10.6); require the same profile and component list as SK_self
+    for each i: Z_i = DH_i(sk_self_i, pk_peer_i)            -- error on the degenerate outputs of §6.1 (none for CSIDH)
+    (F_lo, F_hi) = sort(fpr(PK_self), fpr(PK_peer))          -- lexicographic byte order
     T = "U26-NIKE-v1" || u16(profile) || F_lo || F_hi || for each i: u16(alg_id_i) || bytes(Z_i)
     return TKDF(T, "U26-NIKE-v1 combine", 64)
 ```
 
-Use it for zero-round-trip shared keys between known parties, such as pre-shared-key bootstrapping or
-deniable authentication. Static-static agreement gives **no forward secrecy**, and its only post-quantum
-protection is CSIDH-4096. For anything interactive, use U26-HS.
+A component error aborts the whole NIKE. The inputs are public keys, so there is no secret to hide.
+
+Static-static agreement gives **no forward secrecy**. Its post-quantum protection rests on CSIDH alone.
 
 ### 7.2 U26-HS overview
 
-U26-HS is a three-message mutually authenticated handshake. It is modeled on Noise XK and KEMTLS, and
-it uses every mechanism together:
+U26-HS is a mutually authenticated three-message handshake, modeled on Noise XK and KEMTLS. It layers:
 
-- **Ephemeral NIKE** (all of U26-NIKE-MAX, CSIDH included) gives classical forward secrecy, plus CSIDH's
-  post-quantum forward secrecy.
-- An **ephemeral KEM** (U26-KEM-EPH) gives post-quantum forward secrecy.
-- **KEM encapsulation to the responder's static U26-KEM-MAX key** gives implicit post-quantum authentication
-  of R, including Classic McEliece and RSA.
-- **Static NIKE** (es, se, ss) gives implicit authentication of both sides.
-- **U26-SIG over the transcript** gives explicit authentication of both sides.
-- **Key confirmation** uses TMAC.
+| Layer | What it provides |
+|---|---|
+| Ephemeral NIKE (all of U26-NIKE-MAX) | Classical forward secrecy, plus CSIDH-based post-quantum forward secrecy |
+| Ephemeral KEM (U26-KEM-EPH) | Post-quantum forward secrecy |
+| KEM encapsulation to the responder's static U26-KEM-MAX key | Implicit authentication of R, including Classic McEliece and RSA |
+| Static NIKE (es, se, ss) | Implicit authentication of both sides |
+| U26-SIG over the transcript | Explicit authentication of both sides |
+| TMAC key confirmation | Proof that both sides derived the same keys |
 
-The initiator I must know the responder's key bundle (§8) in advance. I's identity is sent encrypted
-(identity hiding for I against passive and active attackers, as in Noise XK).
+The initiator I must know the responder's key bundle (§8.1) in advance. I's identity travels encrypted.
 
 State: chaining key `ck` (64 bytes) and transcript hash `h` (192 bytes).
 
 ```
-ck = TKDF("U26-HS-v1", "init", 64)
-h  = THash("U26-HS-v1" || bytes(prologue) || THash(Bundle_R))
-MixHash(x): h = THash(h || bytes(x))
-MixKey(s):  ck = TKDF(ck || s, "U26-HS-v1 mix", 64)
-Seal(x, label): (K_enc, K_mac) = DEMKeys(ck, "U26-HS-v1 " || label, h); return DEMSeal(…, aad = "", i = 0, final = 1, x)
+ck = TKDF("U26-HS-v1", "U26-HS-v1 init", 64)
+h  = THash("U26-HS-v1" || bytes(prologue) || fpr(Bundle_R))
+MixHash(x):       h  = THash(h || bytes(x))
+MixKey(s):        ck = TKDF(ck || s, "U26-HS-v1 mix", 64)
+Seal(x, label):   (K_enc, K_mac) = DEMKeys(ck, "U26-HS-v1 " || label, h)
+                  return DEMSeal(K_enc, K_mac, h, aad = "", i = 0, final = 1, x)
+Confirm(label):   TMAC(TKDF(ck, "U26-HS-v1 confirm " || label, 128), h)
 ```
 
-Every message is `Header(0x0B) || u8(msg_no)` followed by the fields below, and each field is fed to
-`MixHash` in the order it is sent.
+`Open` is the inverse of `Seal`. Its keys are derived from the same `ck` and `h`.
 
 ### 7.3 Messages
 
-**Message 1 (I → R)**
+Both sides run every step in the order below. `X.pk` and `X.sk` denote the public and private halves of key pair X.
+I's static keys are `SIG_I` (signing) and `DH_I` (NIKE). R's static keys are `SIG_R`, `KEM_R` and `DH_R`.
+
+**Message 1 (I → R):** `Header(0x0B) || u8(1) || bytes(E_I.pk) || bytes(EK_I.pk) || bytes(CT_s)`
 
 ```
-I: E_I  = fresh U26-NIKE-MAX key pair; EK_I = fresh U26-KEM-EPH key pair
-   (CT_s, MS_s) = Encap(KEM_R)                       -- R's static U26-KEM-MAX key (incl. McEliece, RSA)
-send: bytes(E_I.pk) || bytes(EK_I.pk) || bytes(CT_s)
-MixKey(NIKE(E_I.sk, DH_R))                           -- "es"
-MixKey(MS_s)                                         -- static KEM: only the real R can follow from here
+I:  E_I  ← fresh U26-NIKE-MAX key pair;   EK_I ← fresh U26-KEM-EPH key pair
+    (CT_s, MS_s) = Encap(KEM_R.pk)
+both: MixHash(E_I.pk); MixHash(EK_I.pk); MixHash(CT_s)
+      MixKey(NIKE(E_I.sk, DH_R.pk))   [R computes NIKE(DH_R.sk, E_I.pk)]          -- "es"
+      MixKey(MS_s)                    [R: MS_s = Decap(KEM_R.sk, CT_s)]           -- static KEM
 ```
 
-**Message 2 (R → I)**
+**Message 2 (R → I):** `Header(0x0B) || u8(2) || bytes(E_R.pk) || bytes(CT_e) || bytes(S2)`
 
 ```
-R: validate E_I, EK_I; Decap(CT_s) as in §6.3; replay the MixKey steps
-   E_R = fresh U26-NIKE-MAX key pair
-   (CT_e, MS_e) = Encap(EK_I.pk)
-send: bytes(E_R.pk) || bytes(CT_e)
-MixKey(NIKE(E_R.sk, E_I.pk))                         -- "ee"
-MixKey(MS_e)                                         -- ephemeral KEM: PQ forward secrecy
-send: Seal( Sign(SIG_R, h, ctx = "U26-HS-v1 responder") || TMAC-confirm_R , "msg2")
-       where TMAC-confirm_R = TMAC(TKDF(ck, "U26-HS-v1 confirm R", 128), h)
+R:  E_R ← fresh U26-NIKE-MAX key pair;    (CT_e, MS_e) = Encap(EK_I.pk)
+both: MixHash(E_R.pk); MixHash(CT_e)
+      MixKey(NIKE(E_R.sk, E_I.pk))    [I computes NIKE(E_I.sk, E_R.pk)]           -- "ee"
+      MixKey(MS_e)                    [I: MS_e = Decap(EK_I.sk, CT_e)]            -- ephemeral KEM
+R:  S2 = Seal( bytes(Sign(SIG_R, h, ctx = "U26-HS-v1 responder")) || Confirm("R") , "msg2")
+I:  open S2; verify the signature against SIG_R.pk from Bundle_R, and the confirmation (in constant time)
+both: MixHash(S2)
 ```
 
-**Message 3 (I → R)**
+**Message 3 (I → R):** `Header(0x0B) || u8(3) || bytes(S3a) || bytes(S3b)`
 
 ```
-I: open and verify R's signature over h (h as it stood before the Seal) and confirm_R
-send: Seal( Bundle_I or u8(0xFF) || fpr(Bundle_I) , "msg3-id")     -- full bundle, or its fingerprint if R is known to cache it
-MixKey(NIKE(DH_I.sk, E_R.pk))                        -- "se"
-MixKey(NIKE(DH_I.sk, DH_R.pk))                       -- "ss"
-send: Seal( Sign(SIG_I, h, ctx = "U26-HS-v1 initiator") || TMAC-confirm_I , "msg3-auth")
+I:  S3a = Seal( u8(0) || Bundle_I   or   u8(1) || fpr(Bundle_I) , "msg3-id")
+R:  open S3a; obtain Bundle_I (directly, or from a cache keyed by the fingerprint); validate it (§8.1)
+both: MixHash(S3a)
+      MixKey(NIKE(DH_I.sk, E_R.pk))   [R computes NIKE(E_R.sk, DH_I.pk)]          -- "se"
+      MixKey(NIKE(DH_I.sk, DH_R.pk))  [R computes NIKE(DH_R.sk, DH_I.pk)]         -- "ss"
+I:  S3b = Seal( bytes(Sign(SIG_I, h, ctx = "U26-HS-v1 initiator")) || Confirm("I") , "msg3-auth")
+R:  open S3b; verify the signature against SIG_I.pk from Bundle_I, and the confirmation
+both: MixHash(S3b)
 ```
 
-R opens the identity, validates Bundle_I (self-signature, policy), performs the matching MixKeys, and verifies the
-signature and confirmation. Either party aborts on any failure. Aborting is safe because no application data
-has been sent yet.
+The message bodies are exactly the fields shown. `E_I.pk` and `E_R.pk` MUST be U26-NIKE-MAX keys, and `EK_I.pk` MUST be a
+U26-KEM-EPH key. Either party aborts on any failure, before any application data has been sent.
 
 **Traffic keys**
 
 ```
-(K_i2r, K_r2i) = split TKDF(ck, "U26-HS-v1 traffic" || h, 512) into two 256-byte DEM key sets
-session_id     = THash("U26-HS-v1 session" || h)
+session_id = THash("U26-HS-v1 session" || h)
+K          = TKDF(ck, "U26-HS-v1 traffic" || h, 512)
+K_i2r      = K[0:256]        -- K_enc = K_i2r[0:128], K_mac = K_i2r[128:256]
+K_r2i      = K[256:512]
 ```
 
-Each direction is a DEM stream (§2.6): the record number is the chunk index, `final = 1` closes the direction,
-and the binding is `session_id`. Rekeying happens every 2^20 records or once an hour, whichever comes first:
-`K' = TKDF(K, "U26-HS-v1 rekey", 256)`, after which the old key is erased.
+Each direction is a DEM stream (§2.7): the record number is the chunk index, `binding = session_id` and `aad = ""`.
+`final = 1` closes the direction. A record's payload MUST NOT exceed 2^24 bytes.
+
+**Rekeying is deterministic:** after record index 2^20 − 1 has been sealed (sender) or opened (receiver) in a direction,
+that side replaces the direction's key with `K' = TKDF(K_dir, "U26-HS-v1 rekey", 256)`, erases the old key and
+restarts the record index at 0. There is no in-band signal and no time-based trigger.
 
 ### 7.4 Properties
 
 | Property | Holds if… |
 |---|---|
-| Confidentiality of traffic | any one of: an ephemeral KEM component, an ephemeral NIKE component (incl. CSIDH), a static KEM component (with R's static key not compromised), or a static NIKE pair stays secure |
-| Forward secrecy (later static key compromise) | any ephemeral KEM component or ephemeral NIKE component stays secure |
-| Authentication of R | any U26-SIG component **or** any static KEM component **or** any static NIKE component stays secure |
+| Confidentiality of traffic | any one of the following stays secure: an ephemeral KEM component; an ephemeral NIKE component; a static KEM component (with R's static key uncompromised); or a static NIKE component (with the static keys uncompromised) |
+| Forward secrecy against later static-key compromise | any ephemeral KEM component or ephemeral NIKE component stays secure |
+| Authentication of R | any U26-SIG component, any static KEM component, or any static NIKE component stays secure |
 | Authentication of I | any U26-SIG component or any static NIKE component stays secure |
-| Identity hiding | I's identity is sent only under keys an active attacker cannot derive without R's static keys. R's identity is never sent; it is only implied by the ciphertexts (as in Noise XK) |
-
-Message sizes: msg1 ≈ 90 KB, msg2 ≈ 133 KB, msg3 ≈ 1.6 MB with the full bundle (≈ 85 KB with the fingerprint form).
+| Identity hiding | I's identity is encrypted under keys that depend on R's static keys. R's identity is never transmitted. |
 
 ---
 
@@ -554,49 +641,69 @@ Message sizes: msg1 ≈ 90 KB, msg2 ≈ 133 KB, msg3 ≈ 1.6 MB with the full bu
 ### 8.1 Key bundle (type 0x07)
 
 ```
-Bundle = Header(0x07) || bytes(SigPK) || bytes(KemPK) || bytes(DhPK)
+Body   = Header(0x07) || bytes(SigPK) || bytes(KemPK) || bytes(NikePK)
        || u64(created_unix) || u64(expires_unix or 0) || bytes(user_id_utf8)
-       || bytes(Sign(SigSK, everything above, ctx = "U26-bundle-v1"))
+Bundle = Body || bytes(Sign(SigSK, Body, ctx = "U26-bundle-v1"))
 ```
 
-The signing key certifies the KEM and DH keys. Every component key in the bundle MUST be distinct key material.
-A bundle MUST be rejected if its signature fails, if it has expired, or if any component key fails validation.
+The signing key certifies the KEM and NIKE keys. The three keys MUST use the profiles U26-SIG-MAX, U26-KEM-MAX and
+U26-NIKE-MAX respectively.
+
+A bundle MUST be rejected if any of the following holds:
+
+- its signature fails;
+- `created_unix > now + 300` (300 s of clock skew is allowed);
+- it has expired: `expires_unix ≠ 0` and `expires_unix < now`;
+- any component key fails validation;
+- `user_id` is not valid UTF-8;
+- two component public keys anywhere in the bundle are byte-identical. All component keys must be distinct key material.
 
 ### 8.2 Protected private key (type 0x08)
 
 ```
-salt = rng(32)
-P1 = Argon2id(passphrase, salt, m = 1 GiB, t = 4, p = 4, out = 64)        -- RFC 9106
-P2 = scrypt  (passphrase, salt, N = 2^20, r = 8, p = 1, out = 64)        -- RFC 7914
-PK_key = TKDF(P1 || P2, "U26-protect-v1", 64)
-Protected = Header(0x08) || salt || u32 params… || DEM stream of the PrivateKey under DEMKeys(PK_key, "U26-protect-v1 dem", THash(salt || params))
+salt    = rng(32)
+params  = u32(argon2_m_kib) || u32(argon2_t) || u32(argon2_p) || u8(scrypt_log2_N) || u32(scrypt_r) || u32(scrypt_p)
+P1      = Argon2id(passphrase, salt, m, t, p, version 0x13, out = 64)       -- RFC 9106
+P2      = scrypt  (passphrase, salt, N, r, p, out = 64)                     -- RFC 7914
+PW      = TKDF(P1 || P2, "U26-protect-v1", 64)
+(K_enc, K_mac) = DEMKeys(PW, "U26-protect-v1 dem", THash(salt || params))
+Protected = Header(0x08) || salt || params || DEMSeal(K_enc, K_mac, THash(salt || params), aad = "", i = 0, final = 1, PrivateKey)
 ```
 
-Attackers must defeat both memory-hard functions. The parameter fields are encoded in the object, may be raised,
-and MUST NOT be accepted below the values shown above.
+| Parameter | Minimum | Maximum |
+|---|---|---|
+| Argon2id m (KiB) | 1048576 (1 GiB) | 4194304 (4 GiB) |
+| Argon2id t | 4 | 64 |
+| Argon2id p | 4 | 255 |
+| scrypt log2 N | 20 | 24 |
+| scrypt r | 8 | 32 |
+| scrypt p | 1 | 16 |
+
+Each parameter is checked on its own. A file with any parameter above its maximum MUST be refused. A file with any
+parameter below its minimum MUST be refused, except under an explicit test-mode flag used to produce test vectors.
 
 ---
 
 ## 9. Size and cost summary
 
-| Object | Size |
+| Object | Size (bytes, exact unless marked ≈) |
 |---|---|
-| Signing public key | ≈ 13.9 KB |
-| Signature | ≈ 84.5 KB |
-| KEM public key | ≈ 1.40 MB |
-| Encryption overhead per recipient | ≈ 48.6 KB |
-| Encryption overhead per 1 MiB chunk | 101 B |
-| DH public key | ≈ 2.1 KB |
-| Key bundle | ≈ 1.50 MB |
-| Handshake, total | ≈ 1.8 MB (≈ 310 KB with a cached bundle) |
+| Signing public key | 518,698 |
+| Signature | 164,162 (every component signature is fixed-length) |
+| KEM public key | 1,398,747 |
+| KEM ciphertext (CT) | 48,295 |
+| Encryption overhead per recipient | 48,647 |
+| Encryption overhead per chunk | 101 |
+| NIKE public key | 2,137 |
+| Ephemeral KEM public key / ciphertext | 40,399 / 47,563 |
+| Key bundle | 2,083,786 + user-id length |
+| Handshake messages 1 / 2 / 3 | 90,850 / 214,082 / ≈ 2,248,300 (164,672 with a cached bundle) |
 
-Rough costs on a 2026 desktop core, order of magnitude only:
+Cost on a 2026 desktop core with the pinned native libraries, order of magnitude only:
 
-- **Signing** takes about a second. The slowest components are SLH-DSA-256s, SQIsign-V and FAEST.
-- **Verification** takes tens of milliseconds.
-- **KEM key generation** takes seconds (Classic McEliece, RSA-4096). **Encapsulation and decapsulation** take tens of milliseconds.
-- **NIKE** takes hundreds of milliseconds to seconds, dominated by CSIDH-4096. U26-HS uses one ephemeral
-  key pair per side and up to four group-action evaluations per side.
+- **Signing** takes about 1–2 s, dominated by SLH-DSA-256s and FAEST. **Verification** takes about 0.3 s.
+- **KEM key generation** takes about 1 s (RSA-4096, Classic McEliece). **Encapsulation and decapsulation** take tens of ms.
+- **CSIDH-4096** costs about 1 s per group action in optimized code, and considerably more in the reference implementations.
 
 ---
 
@@ -604,53 +711,70 @@ Rough costs on a 2026 desktop core, order of magnitude only:
 
 ### 10.1 What composition buys
 
-- **U26-SIG** is EUF-CMA if at least one component is EUF-CMA and THash is collision-resistant, or if `R`
-  stays unpredictable and THash is at least target-collision-resistant. A forger must break *every* component.
-- **U26-KEM** is IND-CCA if at least one component is IND-CCA and TKDF behaves as a PRF/random oracle over `T`.
-  This is the "concatenate everything" combiner of Giacon–Heuer–Poettering (PKC 2018) and the generalized X-Wing/hybrid-TLS approach.
-- **TStream/TMAC** are secure if any one cipher (respectively any one MAC) is secure, because their keys are independent.
+| Scheme or primitive | Secure if… |
+|---|---|
+| U26-SIG (EUF-CMA) | at least one component is EUF-CMA and THash is collision-resistant; or `R` stays unpredictable and THash is target-collision-resistant |
+| U26-KEM (IND-CCA) | at least one component is IND-CCA and TKDF is a PRF (Giacon–Heuer–Poettering) |
+| TStream | any one of AES-256, Camellia-256 and XChaCha20 is secure |
+| TMAC | any one of HMAC-SHA-512, KMAC256 and keyed BLAKE3 is secure |
+| Password protection | either Argon2id or scrypt resists the attacker |
 
 ### 10.2 What composition costs
 
-- **Availability.** Under AND, any component bug that rejects valid input breaks the whole scheme.
-  Implementations should use well-tested libraries and run the official KATs for every component.
-- **Attack surface for side channels.** A side-channel leak in *any* component's private-key operation leaks
-  that component's key. That alone does not break U26, but it removes that component's protection.
-  Every component MUST be implemented in constant time. Hedged nonces and sign-then-verify are mandatory for this reason.
-- **Parsing.** Thirty-two parsers mean thirty-two chances for memory-safety bugs. Use memory-safe languages or
-  fuzzed libraries, and reject non-canonical encodings early.
-- **Denial of service.** Verification and decapsulation are expensive. Rate-limit untrusted input, check the
-  cheap structural rules (sizes, fingerprints, profile) before any cryptography, and never accept a 1.4 MB
-  public key from an unauthenticated peer without a size budget.
+- **Availability:** under the AND rule, a bug in any component that rejects valid input breaks the scheme. Run every
+  component's official known-answer tests (KATs) in CI.
+- **Side channels:** a leak in any component's private-key operation leaks that component's key. U26 survives this, but loses
+  that component's protection. Production implementations MUST use constant-time components. The reference
+  implementations are **not** constant time.
+- **Parsing:** dozens of parsers mean dozens of places for memory-safety bugs. Reject non-canonical encodings early, and
+  fuzz the parsers.
+- **Denial of service:** verification and decapsulation are expensive. Check the cheap structural rules first, and
+  enforce size budgets on untrusted input.
 
 ### 10.3 Hash- and KDF-combiner caveats
 
-THash concatenation preserves collision resistance but not PRF-ness, so it is never used as a KDF. TKDF XOR
-preserves PRF-ness when the three functions are keyed independently. Here they share the input `ikm`, so
-security relies on the standard assumption that no structural relation exists between HMAC-SHA-512, KMAC256
-and BLAKE3 keyed on the same material. This is weaker than a formal combiner proof, and it is the accepted
-practice in dual-PRF hybrid literature.
+THash concatenation preserves collision resistance, but it does not preserve PRF-ness, so it is never used as a KDF.
+TKDF's XOR preserves PRF-ness when the functions are keyed independently. Here they share `ikm`. Security then rests on
+the standard assumption that HMAC-SHA-512, KMAC256 and BLAKE3, keyed with the same material, have no exploitable
+structural relation.
 
 ### 10.4 Randomness
 
-Every random value (`R`, CEK, ephemeral keys, nonces) is mixed with long-term secrets or with a
-fresh nonce through TKDF. A weak RNG therefore degrades the scheme gracefully rather than catastrophically. A
-**completely** compromised RNG at key generation time cannot be fixed by any scheme.
+Every random value is mixed with long-term secrets or a fresh nonce through TKDF, as in §2.1. A completely compromised
+RNG at key-generation time cannot be fixed by any scheme.
 
 ### 10.5 Stateful hash-based signatures
 
-XMSS and LMS are deliberately excluded (§11). Reusing a state after a backup restore or VM snapshot is catastrophic,
-and SLH-DSA already covers the hash-only assumption without state.
+XMSS and LMS are excluded. Reusing state after a backup restore or VM snapshot is catastrophic, and SLH-DSA already covers
+the hash-only assumption, for both SHA-2 and SHA-3, without state.
 
 ### 10.6 Public-key validation (mandatory)
 
-- **RSA:** modulus exactly 4096 bits; odd; not divisible by any prime below 2^16.
-- **EC:** on-curve, not the identity, prime-order subgroup (cofactor-1 curves need no extra subgroup check).
-- **BLS:** G1 subgroup check, not the identity.
-- **FFDH:** `2 ≤ y ≤ p−2` and `y^q ≡ 1 (mod p)`.
-- **CSIDH:** supersingularity check of `A`.
-- **ML-KEM:** the FIPS 203 encapsulation-key modulus check.
-- **Other PQ components:** the checks defined in their own specifications.
+| Key type | Checks |
+|---|---|
+| RSA | modulus exactly 4096 bits, odd, no prime factor below 2^16 |
+| EC (Weierstrass) | on the curve, not the identity, coordinates < p |
+| BLS | valid compressed encoding, G1 subgroup membership, not the identity |
+| FFDH | 2 ≤ y ≤ p−2 and y^q ≡ 1 (mod p), where q = (p−1)/2 |
+| CSIDH | §3.6 |
+| ML-KEM | the FIPS 203 encapsulation-key modulus check |
+| X25519, X448 | length only. Any 32- or 56-byte string is accepted (RFC 7748). Degenerate keys are caught by the all-zero output rule (§6.1). |
+| Ed25519, Ed448 | length only at import. A key that does not decode to a curve point fails every verification. |
+| Other post-quantum components | exact length; any decoding checks of the pinned implementation |
+
+**Private-key ranges.** These are checked when a private key is loaded:
+
+| Key | Allowed range |
+|---|---|
+| ECDSA, ECDH, BIP-340 and GOST scalars | d ∈ [1, n−1] |
+| SM2 scalars (signature and ECDH) | d ∈ [1, n−2], as GB/T 32918.1 requires |
+| BLS | sk ∈ [1, r−1] |
+| RSA | p > q, both prime, n exactly 4096 bits |
+| ffdhe8192 | 1 ≤ x < 2^1024 |
+| CSIDH | §3.6 |
+
+**Lengths.** Every component public key, ciphertext and signature MUST have exactly the length given in §3. Shorter
+signatures are rejected, even where a library reports only a maximum length.
 
 ---
 
@@ -658,37 +782,74 @@ and SLH-DSA already covers the hash-only assumption without state.
 
 | Primitive | Reason |
 |---|---|
-| SIKE / SIDH | Broken (Castryck–Decru, 2022). It is the clearest argument for composition. |
+| SIKE / SIDH | Broken (Castryck–Decru, 2022). This is the clearest argument for composition. |
 | Rainbow, GeMSS | Broken or severely weakened (2022) |
+| HAWK | Selected for round 3 (NIST IR 8610, May 2026), then reported withdrawn in July 2026 after a key-recovery result. No pinned implementation exists. ID 0x020F is reserved. |
+| LESS, Mirath, PERK, RYDE | Did not advance to round 3, and none has a pinned implementation. IDs 0x0210–0x0213 are reserved. (CROSS also did not advance, but it is kept: it is unbroken and implemented, and that is all the any-one-survives rule needs.) |
 | DSA | Withdrawn from FIPS 186-5 |
-| RSA PKCS#1 v1.5 encryption, RSA-OAEP | RSA-KEM is simpler, has a tighter proof, and is not exposed to Bleichenbacher/Manger-style oracles |
-| XMSS, LMS, HSS | Stateful (§10.5) |
-| UOV, SNOVA, QR-UOV | Same multivariate family as MAYO; one representative per family. UOV-V's ~1.2 MB public key adds little. |
-| LESS, SDitH, RYDE, PERK, Mirath, MQOM | Code-equivalence and MPCitH candidates, deferred until NIST's additional-signature process narrows. Their IDs are reserved (0x0209–0x020F). |
-| ECDSA P-256 / P-384, ffdhe2048–6144, RSA-2048/3072 | Same assumption and origin as a stronger member already included |
-| Kyber round-3, Dilithium round-3 | Superseded by FIPS 203/204, and the encodings differ |
-| SM9, pairing-based IBE | Identity-based. A trusted key-generation centre conflicts with the threat model. |
-| CSIDH-512 / 1024 as KEM | Too small against quantum attacks (Peikert, Bonnetain–Schrottenloher). CSIDH appears only in U26-DH, at 4096 bits. |
+| RSA-OAEP, RSA PKCS#1 v1.5 encryption | RSA-KEM is simpler and has a tighter proof |
+| XMSS, LMS | Stateful (§10.5) |
+| ECDSA P-256/P-384, ffdhe2048–6144, RSA-2048/3072 | The same assumption and origin as a stronger member already included |
+| eFrodoKEM | FrodoKEM's salted variant is used because U26 keys are static |
+| SM9, pairing-based IBE | A trusted key-generation centre conflicts with the threat model |
 
 ---
 
-## 12. Open issues before 1.0
+## 12. Implementations and test vectors
 
-1. Pin exact parameter documents, then add one OID or registry entry per component:
-   - final FIPS 206 (FN-DSA) and the HQC standard;
-   - the round of NIST additional signatures used for HAWK, FAEST, MAYO, CROSS and SQIsign;
-   - the CSIDH-4096 prime (SQALE-style, or dCTIDH-based).
-2. Publish test vectors for every object type, plus negative vectors: non-canonical encodings, single-component
-   corruption, wrong `ctx`, truncated DEM streams, and invalid points for every curve.
-3. Write a reference implementation and a fuzzing harness.
-4. Write a formal analysis of U26-HS, for example in Tamarin or ProVerif, with per-component compromise oracles.
-5. Decide whether to define a compact profile, such as one without McEliece or with SLH-DSA-128s. Under rule 1.3, it would be a separate profile ID.
+- `python/`: reference implementation. It is written for readability, not speed or constant-time execution.
+- `go/`: second, independent implementation.
+- `vectors/`: official test vectors (format described in `vectors/README.md`). Both implementations MUST pass every vector.
+  Vectors for randomized operations are checked by verification or decryption with the given keys, not by regenerating them.
 
-## 13. References
+## 13. Open issues before 1.0
 
-FIPS 203, 204, 205, 206, 186-5; SP 800-56A, 800-185 (KMAC); RFC 5639, 5990, 6979, 7091, 7748, 7836, 7914, 7919,
-8017, 8032, 9106; BIP-340; GB/T 32918; ISO/IEC 14888-3, 18033-2; draft-irtf-cfrg-bls-signature; BLAKE3 spec;
-NIST PQC round-4 (HQC, BIKE, Classic McEliece) and additional-signature round-2 submissions; NTRU and NTRU Prime
-specs; FrodoKEM ISO proposal; Giacon–Heuer–Poettering, "KEM Combiners" (PKC 2018); Halevi–Krawczyk,
-"Strengthening Digital Signatures via Randomized Hashing" (CRYPTO 2006); Joux, "Multicollisions in Iterated
-Hash Functions" (CRYPTO 2004); Noise Protocol Framework; KEMTLS (Schwabe–Stebila–Wiggers, CCS 2020).
+1. Move FN-DSA to final FIPS 206 once it is available in the pinned libraries, under a new component ID and profile.
+2. Move to liboqs 0.17.0 final, and track round 3 parameter updates.
+3. Formal analysis of U26-HS (Tamarin or ProVerif) with per-component compromise oracles.
+4. Possibly a compact profile without UOV and McEliece, under its own profile ID.
+
+## 14. References
+
+- **Standards:** FIPS 203, 204 and 205; FIPS 186-5; NIST SP 800-38A, 800-56A and 800-185.
+- **RFCs:** 3713, 5639, 5869, 5990, 6979, 6986, 7091, 7748, 7836, 7914, 7919, 8017, 8032 and 9106.
+- **Drafts and national standards:** BIP-340; GB/T 32918; ISO/IEC 14888-3 and 18033-2; draft-irtf-cfrg-bls-signature;
+  draft-irtf-cfrg-xchacha.
+- **Scheme specifications:** BLAKE3; NIST IR 8610; liboqs; libntruprime.
+- **Papers:**
+  - Giacon, Heuer, Poettering, "KEM Combiners" (PKC 2018).
+  - Halevi, Krawczyk, "Strengthening Digital Signatures via Randomized Hashing" (CRYPTO 2006).
+  - Joux, "Multicollisions in Iterated Hash Functions" (CRYPTO 2004).
+  - Castryck, Lange, Martindale, Panny, Renes, "CSIDH" (ASIACRYPT 2018).
+  - Chávez-Saab et al., "The SQALE of CSIDH" (2022).
+  - The Noise Protocol Framework.
+  - Schwabe, Stebila, Wiggers, "KEMTLS" (CCS 2020).
+
+---
+
+## Appendix C. Changes since 0.1
+
+- **Signatures:**
+  - Added SLH-DSA-SHA2-256s, FAEST-EM-256s, UOV, SNOVA, QR-UOV, MQOM and SDitH, under the any-one-survives rule.
+  - Removed HAWK (withdrawn, no implementation).
+  - Pinned Falcon-padded-1024 in place of a not-yet-final FN-DSA.
+  - Corrected sizes: CROSS 36454, FAEST 16626, SQIsign is now the round 3 level-5 parameter set p664.
+- **KEMs:**
+  - Corrected sizes: FrodoKEM ct 21696 (salted variant), sntrup1277 pk 2067 / ct 1847, HQC-5 pk 7237.
+- **Single-point-of-failure fixes:**
+  - Implicit rejection now uses TKDF instead of KMAC256 alone.
+  - `rng` may mix several entropy sources.
+- **Clarified after review by the independent Go implementation:**
+  - the Streebog byte order (the §5.4 check value was the RFC's numeric printing);
+  - the CSIDH padding bits, retry bound and output rule;
+  - the signcryption fingerprint list, the chunking of exact multiples, and the decryption candidate order;
+  - the KEM private-key sizes, the X25519/Ed25519 validation rules, the private-key ranges and the exact length rules;
+  - deterministic transport rekeying;
+  - the bundle profiles, clock skew, expiry and distinctness rules;
+  - the protected-key parameter maxima.
+- **Newly pinned:**
+  - the CSIDH-4096 prime and key format;
+  - the RSA private-key encoding;
+  - the GOST and Streebog conventions, and the BIP-340 message mapping;
+  - the handshake message layouts and every key-schedule step;
+  - the protected-key parameters.

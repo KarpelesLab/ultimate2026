@@ -12,7 +12,7 @@ use ultimate2026::components::{PROFILE_KEM_EPH, PROFILE_KEM_MAX, PROFILE_NIKE_MA
 use ultimate2026::encoding::{hex, unhex};
 use ultimate2026::hs::{Initiator, Responder};
 use ultimate2026::keys::{PrivateKey, PublicKey, fpr, generate};
-use ultimate2026::{Error, enc, kem, nike, protect, sig};
+use ultimate2026::{Error, enc, kem, nike, protect, sig, x509};
 
 const IMPL: &str = "rust";
 
@@ -61,7 +61,7 @@ struct Args {
     flags: Vec<String>,
 }
 
-const FLAGS: &[&str] = &["--test-params", "--test-mode", "--cached"];
+const FLAGS: &[&str] = &["--test-params", "--test-mode", "--cached", "--ca", "--pem"];
 
 fn parse_args(raw: &[String]) -> R<Args> {
     let mut a = Args { pos: Vec::new(), opts: HashMap::new(), flags: Vec::new() };
@@ -133,15 +133,29 @@ fn out_hex(b: &[u8]) {
     let _ = o.flush();
 }
 
+/// Reads an object given as raw binary or PEM (docs/x509.md).
+fn read_obj(p: &str) -> R<Vec<u8>> {
+    ultimate2026::x509::read_object(&read(p)?).map_err(|e| usage(&format!("{p}: {e}")))
+}
+
 fn priv_key(p: &str) -> R<PrivateKey> {
-    PrivateKey::decode(&read(p)?).map_err(|e| usage(&format!("{p}: {e}")))
+    PrivateKey::decode(&read_obj(p)?).map_err(|e| usage(&format!("{p}: {e}")))
 }
 
 fn pub_key(p: &str) -> R<PublicKey> {
-    PublicKey::decode(&read(p)?).map_err(|e| match e {
+    PublicKey::decode(&read_obj(p)?).map_err(|e| match e {
         Error::Unsupported(_) => Fail::Unsupported(format!("{p}: {e}")),
         e => usage(&format!("{p}: {e}")),
     })
+}
+
+/// Writes DER, or PEM with `--pem`.
+fn write_der(a: &Args, p: &str, der: &[u8]) -> R<()> {
+    if a.flag("--pem") {
+        write(p, ultimate2026::x509::to_pem(der)?.as_bytes())
+    } else {
+        write(p, der)
+    }
 }
 
 fn now() -> u64 {
@@ -384,6 +398,76 @@ fn run(cmd: &str, a: &Args) -> R<()> {
             let (_, _, sid) = r.st.split();
             report(&report_path, &sid, &r.st.h, &ping, Some(&peer.user_id))
         }
+        "x509-selfsign" => {
+            a.n(3)?;
+            let sk = priv_key(&a.pos[0])?;
+            let days = a.int("--days")?.unwrap_or(365) as u32;
+            let c = x509::self_signed(&sk, &a.pos[1], days, a.flag("--ca"), a.int("--now")?.unwrap_or_else(now))?;
+            write_der(a, &a.pos[2], &c)
+        }
+        "x509-issue" => {
+            a.n(5)?;
+            let ca_key = priv_key(&a.pos[0])?;
+            let ca = read_obj(&a.pos[1])?;
+            let pk = pub_key(&a.pos[2])?;
+            let san: Vec<String> =
+                a.opt("--san").map(|s| s.split(',').filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default();
+            let days = a.int("--days")?.unwrap_or(365) as u32;
+            let c = x509::issue(&ca_key, &ca, &pk, &a.pos[3], days, a.flag("--ca"), &san, a.int("--now")?.unwrap_or_else(now))?;
+            write_der(a, &a.pos[4], &c)
+        }
+        "csr-create" => {
+            a.n(3)?;
+            let k = priv_key(&a.pos[0])?;
+            let signer = match a.opt("--signing-key") {
+                Some(p) => Some(priv_key(p)?),
+                None => None,
+            };
+            let c = x509::csr_create(&k, signer.as_ref(), &a.pos[1])?;
+            write_der(a, &a.pos[2], &c)
+        }
+        "x509-from-csr" => {
+            a.n(4)?;
+            let ca_key = priv_key(&a.pos[0])?;
+            let ca = read_obj(&a.pos[1])?;
+            let csr = read_obj(&a.pos[2])?;
+            let days = a.int("--days")?.unwrap_or(365) as u32;
+            let c = x509::issue_from_csr(&ca_key, &ca, &csr, days, a.int("--now")?.unwrap_or_else(now))?;
+            write_der(a, &a.pos[3], &c)
+        }
+        "x509-show" => {
+            a.n(1)?;
+            let j = x509::parse_json(&read(&a.pos[0])?).map_err(|e| usage(&e.to_string()))?;
+            println!("{j}");
+            Ok(())
+        }
+        "x509-verify" => {
+            a.n(1)?;
+            let obj = read(&a.pos[0])?;
+            let issuer = match a.opt("--issuer") {
+                Some(p) => Some(read(p)?),
+                None => None,
+            };
+            let v = check(x509::verify(&obj, issuer.as_deref(), a.int("--now")?.unwrap_or_else(now)))?;
+            if !v.valid {
+                return Err(Fail::Check(v.reason));
+            }
+            eprintln!("u26: valid");
+            Ok(())
+        }
+        "pem" => {
+            a.n(2)?;
+            let data = read(&a.pos[0])?;
+            if data.trim_ascii_start().starts_with(b"-----BEGIN ") {
+                write(&a.pos[1], &x509::read_object(&data).map_err(|e| usage(&e.to_string()))?)
+            } else {
+                let text = match a.opt("--label") {
+                    Some(l) => x509::pem_encode(l, &data),
+                    None => x509::to_pem(&data).map_err(|e| usage(&e.to_string()))?,
+                };
+                write(&a.pos[1], text.as_bytes())
+            }
+        }
         "components" => {
             for id in ultimate2026::components::all_ids() {
                 println!(
@@ -410,6 +494,12 @@ fn check_options(cmd: &str, a: &Args) -> R<()> {
         "protect" => &["--pass", "--test-params"],
         "unprotect" => &["--pass", "--test-mode"],
         "hs-initiate" => &["--bundle", "--sig-key", "--nike-key", "--peer-bundle", "--prologue", "--cached", "--now", "--report"],
+        "x509-selfsign" => &["--days", "--ca", "--now", "--pem"],
+        "x509-issue" => &["--days", "--ca", "--san", "--now", "--pem"],
+        "csr-create" => &["--signing-key", "--pem"],
+        "x509-from-csr" => &["--days", "--now", "--pem"],
+        "x509-verify" => &["--issuer", "--now"],
+        "pem" => &["--label"],
         "hs-respond" => &["--bundle", "--sig-key", "--kem-key", "--nike-key", "--known-bundle", "--prologue", "--now", "--report"],
         _ => &[],
     };
@@ -435,7 +525,13 @@ const HELP: &str = "usage: u26 <command> ... (see docs/cli.md)
   protect <in> <out> --pass HEX [--test-params]      unprotect <in> <out> --pass HEX [--test-mode]
   hs-initiate --bundle B --sig-key K --nike-key K --peer-bundle B [--prologue HEX] [--cached] [--now T] --report OUT
   hs-respond --bundle B --sig-key K --kem-key K --nike-key K [--known-bundle B]... [--prologue HEX] [--now T] --report OUT
-  vectors <dir> [part,part,...]                components";
+  vectors <dir> [part,part,...]                components
+  x509-selfsign <sig.key> <subject> <out> [--days N] [--ca] [--now T] [--pem]
+  x509-issue <ca.key> <ca.crt> <subject.pub> <subject> <out> [--days N] [--ca] [--san a,b] [--now T] [--pem]
+  csr-create <key> <subject> <out> [--signing-key sig.key] [--pem]
+  x509-from-csr <ca.key> <ca.crt> <csr> <out> [--days N] [--now T] [--pem]
+  x509-show <cert|csr|crl>                    x509-verify <cert|csr|crl> [--issuer crt] [--now T]
+  pem <in> <out> [--label L]                  (binary → PEM by object type, PEM → binary)";
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();

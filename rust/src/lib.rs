@@ -21,6 +21,7 @@ pub mod rng;
 pub mod sig;
 pub mod sym;
 pub mod vectors;
+pub mod x509;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;

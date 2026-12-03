@@ -32,12 +32,17 @@ fn param(msg: &str) -> JsError {
     JsError::new(&format!("[param] {msg}"))
 }
 
+/// Raw binary or PEM (docs/x509.md: readers accept both).
+fn obj_bytes(b: &[u8]) -> Result<Vec<u8>, JsError> {
+    crate::x509::read_object(b).map_err(je)
+}
+
 fn sk(b: &[u8]) -> Result<PrivateKey, JsError> {
-    PrivateKey::decode(b).map_err(je)
+    PrivateKey::decode(&obj_bytes(b)?).map_err(je)
 }
 
 fn pk(b: &[u8]) -> Result<PublicKey, JsError> {
-    PublicKey::decode(b).map_err(je)
+    PublicKey::decode(&obj_bytes(b)?).map_err(je)
 }
 
 /// JSON list of every registered component: `[{"id": 257, "name": "...", "role": "sig", "supported": true}, ...]`.
@@ -197,6 +202,7 @@ pub fn display_id(object: &[u8]) -> String {
 /// `{"object": "public"|"private", "kind": "sig"|"kem"|"nike", "profile": n, "profileName": "..."}`.
 #[wasm_bindgen]
 pub fn key_info(object: &[u8]) -> Result<String, JsError> {
+    let object = &obj_bytes(object)?;
     let t = object.get(5).copied().ok_or_else(|| je(Error::Decode("truncated".into())))?;
     let (what, profile, kind) = if matches!(t, 0x02 | 0x04 | 0x0A) {
         let k = sk(object)?;
@@ -482,4 +488,93 @@ impl HsResponder {
     pub fn transcript_hash(&self) -> Vec<u8> {
         self.inner.as_ref().map(|r| r.st.h.to_vec()).unwrap_or_default()
     }
+}
+
+// ------------------------------------------------------------------ X.509 and PEM (docs/x509.md)
+
+use crate::x509;
+
+/// Self-signed certificate (DER) for a U26-SIG-MAX key.
+#[wasm_bindgen]
+pub fn x509_self_signed(sig_key: &[u8], subject: &str, days: u32, is_ca: bool, now: f64) -> Result<Vec<u8>, JsError> {
+    x509::self_signed(&sk(sig_key)?, subject, days, is_ca, now as u64).map_err(je)
+}
+
+/// Issues a certificate (DER) for a U26 public key. `san` is newline-separated.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn x509_issue(
+    ca_key: &[u8],
+    ca_cert: &[u8],
+    subject_public_key: &[u8],
+    subject: &str,
+    days: u32,
+    is_ca: bool,
+    san: &str,
+    now: f64,
+) -> Result<Vec<u8>, JsError> {
+    let san: Vec<String> = san.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+    x509::issue(&sk(ca_key)?, &obj_bytes(ca_cert)?, &pk(subject_public_key)?, subject, days, is_ca, &san, now as u64)
+        .map_err(je)
+}
+
+/// CSR (DER). `signing_key` is required for KEM and NIKE keys.
+#[wasm_bindgen]
+pub fn csr_create(key: &[u8], signing_key: Option<Vec<u8>>, subject: &str) -> Result<Vec<u8>, JsError> {
+    let signer = match signing_key {
+        Some(b) => Some(sk(&b)?),
+        None => None,
+    };
+    x509::csr_create(&sk(key)?, signer.as_ref(), subject).map_err(je)
+}
+
+/// Verifies a CSR and issues a certificate (DER) for it.
+#[wasm_bindgen]
+pub fn x509_issue_from_csr(ca_key: &[u8], ca_cert: &[u8], csr: &[u8], days: u32, now: f64) -> Result<Vec<u8>, JsError> {
+    x509::issue_from_csr(&sk(ca_key)?, &obj_bytes(ca_cert)?, &obj_bytes(csr)?, days, now as u64).map_err(je)
+}
+
+/// JSON description of any certificate, CSR or CRL (DER or PEM).
+#[wasm_bindgen]
+pub fn x509_parse(input: &[u8]) -> Result<String, JsError> {
+    x509::parse_json(input).map_err(je)
+}
+
+/// `{"valid": bool, "reason": string}` for a certificate (against `issuer`, or
+/// itself), a CSR, or a CRL (against `issuer`).
+#[wasm_bindgen]
+pub fn x509_verify(object: &[u8], issuer: Option<Vec<u8>>, now: f64) -> Result<String, JsError> {
+    let v = x509::verify(object, issuer.as_deref(), now as u64).map_err(je)?;
+    Ok(format!("{{\"valid\":{},\"reason\":{}}}", v.valid, crate::vectors::json::quote(&v.reason)))
+}
+
+#[wasm_bindgen]
+pub fn pem_encode(label: &str, der: &[u8]) -> String {
+    x509::pem_encode(label, der)
+}
+
+/// Every PEM block, framed as `u32(len(label)) || label || u32(len(der)) || der` repeated.
+#[wasm_bindgen]
+pub fn pem_decode_framed(text: &str) -> Result<Vec<u8>, JsError> {
+    let mut out = Vec::new();
+    for (label, der) in x509::pem_decode(text).map_err(je)? {
+        x509::check_label(&label, &der).map_err(je)?;
+        out.extend_from_slice(&(label.len() as u32).to_be_bytes());
+        out.extend_from_slice(label.as_bytes());
+        out.extend_from_slice(&(der.len() as u32).to_be_bytes());
+        out.extend_from_slice(&der);
+    }
+    Ok(out)
+}
+
+/// PEM text with the label chosen from the object (U26 header or X.509 kind).
+#[wasm_bindgen]
+pub fn to_pem(object: &[u8]) -> Result<String, JsError> {
+    x509::to_pem(&obj_bytes(object)?).map_err(je)
+}
+
+/// The binary form of an object given as PEM or binary (label checked).
+#[wasm_bindgen]
+pub fn read_object(input: &[u8]) -> Result<Vec<u8>, JsError> {
+    obj_bytes(input)
 }

@@ -27,12 +27,13 @@ wasm = ["dep:wasm-bindgen"]
 slow-tests = []
 
 [dependencies]
-purecrypto = { git = "https://github.com/KarpelesLab/purecrypto", rev = "28e531b744fb235547af9c3cd147aee96af8f6c4", default-features = false, features = [
+purecrypto = { git = "https://github.com/KarpelesLab/purecrypto", rev = "0dc0fd657254bfd653d9704631104c9bd2ffd1c3", default-features = false, features = [
     "std", "alloc", "hash", "cipher", "kdf", "bignum", "rng", "linux-getrandom",
     "rsa", "dh", "ec", "bip340", "gost", "bls",
     "ed25519-table", "ed448-table", "secp256k1-table", "streebog-table",
     "mlkem", "mldsa", "slhdsa", "falcon", "faest", "mayo", "cross", "sqisign",
     "frodokem", "ntru", "ntruprime", "hqc", "bike", "mceliece",
+    "uov", "snova", "qruov", "mqom", "sdith", "der", "x509",
 ] }
 wasm-bindgen = { version = "=0.2.121", optional = true }
 

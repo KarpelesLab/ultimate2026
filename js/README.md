@@ -3,10 +3,8 @@
 This is an ESM package for modern browsers and Node ≥ 20. It wraps the Rust implementation (`../rust`, built on
 purecrypto) compiled to WebAssembly. The format is SPEC.md v0.2.
 
-**Same limits as the Rust build (see `../rust/COMPAT.md`):**
+**Same status as the Rust build (see `../rust/COMPAT.md`):** all 46 components are implemented. One limit remains:
 
-- Every U26-SIG operation, and with it bundles, signcrypt and the handshake, throws `U26Error` with code
-  `"unsupported"`, because purecrypto lacks UOV, SNOVA, QR-UOV, MQOM and SDitH.
 - BIKE-L5 KEM ciphertexts do not interoperate with the liboqs-based Python and Go implementations. They do
   interoperate with the native Rust build.
 
@@ -26,8 +24,8 @@ The build contains:
 
 | File | Size |
 |---|---|
-| `dist/ultimate2026_bg.wasm` | 4.68 MB (1.82 MB gzip -9, no wasm-opt) |
-| `dist/ultimate2026.js` (wasm-bindgen glue) | 39 KB |
+| `dist/ultimate2026_bg.wasm` | 5.76 MB (2.17 MB gzip -9, no wasm-opt) |
+| `dist/ultimate2026.js` (wasm-bindgen glue) | 47 KB |
 | `src/index.js` (the API) | 15 KB |
 
 ## Loading it
@@ -81,7 +79,7 @@ UTF-8). Every result is a `Uint8Array`. Errors are `U26Error` with a `code` that
 | `components()` | `[{id, hex, name, role, supported}]`, 46 entries |
 | `keygen("sig"\|"kem"\|"nike"\|"kem-eph")` | private key object (embeds its public key) |
 | `publicKey(sk)`, `fingerprint(obj)`, `displayId(obj)`, `keyInfo(key)` | `keyInfo` validates public keys fully |
-| `sign(sk, msg, {ctx})`, `verify(pk, msg, sig, {ctx})` → boolean | strict AND; `unsupported` today |
+| `sign(sk, msg, {ctx})`, `verify(pk, msg, sig, {ctx})` → boolean | strict AND |
 | `kemEncaps(pk)` → `{ct, ms}`, `kemDecaps(sk, ct)` | implicit rejection |
 | `encrypt(recipients, msg, {aad, anonymous, chunkSize})` | `recipients`: public keys or `{publicKey, anonymous}`; `anonymous`: indices or booleans |
 | `decrypt(sk, data, {aad})` | |
@@ -93,6 +91,12 @@ UTF-8). Every result is a `Uint8Array`. Errors are `U26Error` with a `code` that
 | `protect(sk, pass, {testParams})`, `unprotect(blob, pass, {testMode})` | Argon2id + scrypt |
 | `initiator({ownBundle, sigKey, nikeKey, peerBundle, prologue?, now?})` | returns a `HandshakeInitiator`: `writeMsg1()`, `readMsg2(m)`, `writeMsg3({cached})`, `seal(p, {final})`, `open(rec)` → `{payload, final}`, `sessionId`, `transcriptHash`, `free()` |
 | `responder({ownBundle, sigKey, kemKey, nikeKey, prologue?, now?, knownBundles?})` | returns a `HandshakeResponder`: `readMsg1(m)`, `writeMsg2()`, `readMsg3(m)` → peer user id, `seal`, `open`, `peerUserId`, `sessionId`, `transcriptHash` |
+| `x509SelfSigned({sigKey, subject, days, isCA, now})` | self-signed U26 certificate (DER); `subject` is RFC 4514 |
+| `x509Issue({caKey, caCert, subjectPublicKey, subject, days, isCA, san, now})` | certificate for a U26 SIG/KEM/NIKE key, keyUsage per docs/x509.md |
+| `csrCreate({key, signingKey?, subject})`, `x509IssueFromCsr({caKey, caCert, csr, days, now})` | CSRs; KEM/NIKE keys need `signingKey` |
+| `x509Parse(derOrPem)` | JSON-able description of any certificate / CSR / CRL (U26 or not) |
+| `x509Verify(obj, issuer?, {now})` → `{valid, reason}` | U26 via U26-SIG; others via purecrypto |
+| `pemEncode(label, der)`, `pemDecode(text)` → `[{label, der}]`, `toPem(obj)`, `readObject(pemOrBinary)` | PEM (labels per docs/x509.md); every API also accepts PEM keys/certs |
 | `runVectors(read, {parts, line, log})` | the official vector checker (shared Rust code) |
 | `toHex(b)`, `fromHex(s)` | helpers |
 

@@ -4,7 +4,8 @@ type Async<T> = { [K in keyof T]: T[K] extends (...a: infer A) => infer R ? (...
 type Stateless = Pick<U26,
   "components" | "keygen" | "publicKey" | "fingerprint" | "displayId" | "keyInfo" | "sign" | "verify" | "kemEncaps" |
   "kemDecaps" | "encrypt" | "decrypt" | "signcrypt" | "decryptVerify" | "nike" | "bundleCreate" | "bundleVerify" |
-  "bundleDecode" | "protect" | "unprotect">;
+  "bundleDecode" | "protect" | "unprotect" | "x509SelfSigned" | "x509Issue" | "csrCreate" | "x509IssueFromCsr" |
+  "x509Parse" | "x509Verify" | "pemEncode" | "pemDecode" | "toPem" | "readObject">;
 
 /** Runs the stateless U26 methods in a module worker (browser) or worker thread (Node). */
 export class U26Worker {

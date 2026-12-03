@@ -38,7 +38,7 @@ dependencies = [
 [[package]]
 name = "purecrypto"
 version = "0.10.6"
-source = "git+https://github.com/KarpelesLab/purecrypto?rev=28e531b744fb235547af9c3cd147aee96af8f6c4#28e531b744fb235547af9c3cd147aee96af8f6c4"
+source = "git+https://github.com/KarpelesLab/purecrypto?rev=0dc0fd657254bfd653d9704631104c9bd2ffd1c3#0dc0fd657254bfd653d9704631104c9bd2ffd1c3"
 dependencies = [
  "compcol",
 ]

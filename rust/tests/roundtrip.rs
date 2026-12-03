@@ -19,11 +19,7 @@ const SIG_IDS: &[u16] = &[
 fn every_supported_signature_component_round_trips() {
     for &id in SIG_IDS {
         let c = components::sig(id).unwrap();
-        if !c.supported() {
-            assert_eq!(c.keygen().unwrap_err(), Error::Unsupported(id));
-            assert_eq!(c.verify(&[], b"m", &[]).unwrap_err(), Error::Unsupported(id));
-            continue;
-        }
+        assert!(c.supported(), "0x{id:04x}");
         let i = c.info();
         let (pk, sk) = c.keygen().unwrap();
         assert_eq!((pk.len(), sk.len()), (i.pk_len, i.sk_len), "{}", i.name);
@@ -96,11 +92,39 @@ fn degenerate_dh_inputs_are_rejected() {
 }
 
 #[test]
-fn sig_profile_reports_unsupported_components() {
-    assert_eq!(generate(PROFILE_SIG_MAX).unwrap_err(), Error::Unsupported(0x0208));
-    assert_eq!(components::unsupported_in_profile(PROFILE_SIG_MAX), vec![0x0208, 0x0209, 0x020A, 0x020B, 0x020C]);
-    assert!(components::unsupported_in_profile(PROFILE_KEM_MAX).is_empty());
-    assert!(components::unsupported_in_profile(PROFILE_NIKE_MAX).is_empty());
+fn every_profile_is_fully_supported() {
+    for p in [PROFILE_SIG_MAX, PROFILE_KEM_MAX, PROFILE_NIKE_MAX, PROFILE_KEM_EPH] {
+        assert!(components::unsupported_in_profile(p).is_empty(), "profile {p}");
+    }
+}
+
+#[test]
+fn composite_signature_round_trip_and_bundle() {
+    let sk = generate(PROFILE_SIG_MAX).unwrap();
+    let sk = PrivateKey::decode(&sk.encode()).unwrap();
+    let pk = PublicKey::decode(&sk.public.encode()).unwrap();
+    let s = sig::sign(&sk, b"message", b"ctx").unwrap();
+    assert_eq!(s.len(), 164_162);
+    assert!(sig::verify(&pk, b"message", &s, b"ctx").unwrap());
+    assert!(!sig::verify(&pk, b"message", &s, b"ctX").unwrap());
+    assert!(!sig::verify(&pk, b"messagE", &s, b"ctx").unwrap());
+    let mut bad = s.clone();
+    bad[300] ^= 1; // inside the first component signature
+    assert!(!sig::verify(&pk, b"message", &bad, b"ctx").unwrap());
+    assert!(!sig::verify(&pk, b"message", &s[..s.len() - 1], b"ctx").unwrap());
+    // Bundles and signcryption with the vector KEM/NIKE public keys.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vectors/keys");
+    let kem = PrivateKey::decode(&std::fs::read(path.join("alice.kem.key")).unwrap()).unwrap();
+    let nike = PrivateKey::decode(&std::fs::read(path.join("alice.nike.key")).unwrap()).unwrap();
+    let b = ultimate2026::bundle::Bundle::create(&sk, &kem.public, &nike.public, "test", 1000, 0).unwrap();
+    let raw = b.raw.clone();
+    // Full validation includes CSIDH validation of the NIKE key (~1 s).
+    assert!(ultimate2026::bundle::Bundle::decode(&raw, 1000).is_ok());
+    assert!(ultimate2026::bundle::Bundle::decode(&raw, 999 - 300).is_err(), "created in the future");
+    let ct = enc::signcrypt(&sk, &[kem.public.clone()], b"hi", b"", 1 << 16, &[]).unwrap();
+    assert_eq!(enc::decrypt_verify(&kem, &ct, &pk, b"").unwrap(), b"hi");
+    let other = generate(PROFILE_SIG_MAX).unwrap();
+    assert!(enc::decrypt_verify(&kem, &ct, &other.public, b"").is_err());
 }
 
 #[test]
@@ -183,19 +207,6 @@ fn encryption_multi_recipient_anonymous_chunked() {
     // KEM-EPH keys are refused in U26-ENC.
     let eph = generate(PROFILE_KEM_EPH).unwrap();
     assert!(enc::encrypt(&[eph.public.clone()], b"x", b"", chunk as u32, &[]).is_err());
-}
-
-#[test]
-fn signcrypt_needs_the_sig_profile() {
-    let a = generate(PROFILE_KEM_MAX).unwrap();
-    // A signing key cannot be generated (unsupported components), so build a
-    // structurally valid one from a vector key if available; otherwise skip.
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vectors/keys/alice.sig.key");
-    let Ok(raw) = std::fs::read(path) else { return };
-    let s = PrivateKey::decode(&raw).unwrap();
-    let r = enc::signcrypt(&s, &[a.public.clone()], b"m", b"", 1 << 20, &[]);
-    assert!(matches!(r, Err(Error::Unsupported(_))));
-    assert!(matches!(sig::sign(&s, b"m", b""), Err(Error::Unsupported(_))));
 }
 
 #[test]
@@ -294,6 +305,7 @@ fn official_vectors_only_fail_where_purecrypto_mismatches() {
         "FAIL enc/",
         "FAIL hs/",
     ];
+    assert!(!stdout.lines().any(|l| l.starts_with("SKIP")), "no component is unsupported any more");
     for line in stdout.lines().filter(|l| l.starts_with("FAIL")) {
         assert!(allowed.iter().any(|p| line.starts_with(p)), "unexpected failure: {line}");
     }
@@ -302,33 +314,27 @@ fn official_vectors_only_fail_where_purecrypto_mismatches() {
 }
 
 #[test]
-#[ignore = "slow: ephemeral NIKE-MAX keys (CSIDH-4096); stops at msg2 (U26-SIG unsupported)"]
-fn handshake_msg1_then_unsupported_signature() {
+#[ignore = "slow: full U26-HS with vector keys (CSIDH-4096 ephemerals)"]
+fn full_handshake_with_vector_keys() {
     use std::collections::HashMap;
     use ultimate2026::bundle::Bundle;
     use ultimate2026::hs::{Initiator, Responder};
     let v = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vectors");
     let rd = |p: &str| std::fs::read(v.join(p)).unwrap();
     let key = |p: &str| PrivateKey::decode(&rd(p)).unwrap();
-    // Bundles cannot be validated (their signatures need the missing components),
-    // so use them structurally.
-    let ab = Bundle::decode_unvalidated(&rd("keys/alice.bundle")).unwrap();
-    let bb = Bundle::decode_unvalidated(&rd("keys/bob.bundle")).unwrap();
+    let now = 1796256000;
+    let ab = Bundle::decode(&rd("keys/alice.bundle"), now).unwrap();
+    let bb = Bundle::decode(&rd("keys/bob.bundle"), now).unwrap();
+    let mut cache = HashMap::new();
+    cache.insert(ab.fingerprint().to_vec(), ab.raw.clone());
     let mut i = Initiator::new(ab, key("keys/alice.sig.key"), key("keys/alice.nike.key"), bb.clone(), b"p", None).unwrap();
-    let mut r = Responder::new(
-        bb,
-        key("keys/bob.sig.key"),
-        key("keys/bob.kem.key"),
-        key("keys/bob.nike.key"),
-        b"p",
-        HashMap::new(),
-        1796256000,
-        Some(key("data/hs-e_r.key")),
-    )
-    .unwrap();
-    let m1 = i.write_msg1().unwrap();
-    r.read_msg1(&m1).unwrap();
-    assert_eq!(i.st.ck, r.st.ck);
+    let mut r = Responder::new(bb, key("keys/bob.sig.key"), key("keys/bob.kem.key"), key("keys/bob.nike.key"), b"p", cache, now, None).unwrap();
+    r.read_msg1(&i.write_msg1().unwrap()).unwrap();
+    i.read_msg2(&r.write_msg2().unwrap()).unwrap();
+    let peer = r.read_msg3(&i.write_msg3(false).unwrap()).unwrap();
+    assert_eq!(peer.user_id, "alice@example.invalid");
     assert_eq!(i.st.h, r.st.h);
-    assert!(matches!(r.write_msg2(), Err(Error::Unsupported(0x0208))));
+    let (mut ti, mut tr) = (i.transport(), r.transport());
+    assert_eq!(tr.open(&ti.seal(b"ping", false).unwrap()).unwrap(), (b"ping".to_vec(), false));
+    assert_eq!(ti.open(&tr.seal(b"pong", true).unwrap()).unwrap(), (b"pong".to_vec(), true));
 }

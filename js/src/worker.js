@@ -14,6 +14,7 @@ if (!port) {
 const ALLOWED = new Set([
   "components", "keygen", "publicKey", "fingerprint", "displayId", "keyInfo", "sign", "verify", "kemEncaps", "kemDecaps",
   "encrypt", "decrypt", "signcrypt", "decryptVerify", "nike", "bundleCreate", "bundleVerify", "bundleDecode", "protect", "unprotect",
+  "x509SelfSigned", "x509Issue", "csrCreate", "x509IssueFromCsr", "x509Parse", "x509Verify", "pemEncode", "pemDecode", "toPem", "readObject",
 ]);
 
 port.onmessage = async ({ data }) => {

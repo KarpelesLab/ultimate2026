@@ -95,6 +95,7 @@ pub(crate) fn len_check(info: &Info, what: &str, v: &[u8], want: usize) -> Resul
 
 // ------------------------------------------------------------------ unsupported placeholders
 
+#[allow(dead_code)] // kept for components a future purecrypto pin might lack
 pub(crate) struct UnsupportedSig(pub &'static Info);
 
 impl SigComponent for UnsupportedSig {

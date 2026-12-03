@@ -16,7 +16,7 @@ const u26 = await U26.init();
 test("components() lists all 46 with supported flags", () => {
   const c = u26.components();
   assert.equal(c.length, 46);
-  assert.deepEqual(c.filter((x) => !x.supported).map((x) => x.hex), ["0x0208", "0x0209", "0x020a", "0x020b", "0x020c"]);
+  assert.deepEqual(c.filter((x) => !x.supported), []);
   assert.equal(c.filter((x) => x.role === "kem").length, 15);
   assert.deepEqual([...KINDS], ["sig", "kem", "nike", "kem-eph"]);
 });
@@ -55,20 +55,31 @@ test("encrypt / decrypt: two recipients, anonymous, chunked, aad", () => {
   assert.throws(() => u26.encrypt([eph], "x"), (e) => e.code === "param");
 });
 
-test("signatures, signcrypt and bundles report unsupported components", () => {
-  for (const f of [
-    () => u26.keygen("sig"),
-    () => u26.sign(rd("keys/alice.sig.key"), "m"),
-    () => u26.verify(u26.publicKey(rd("keys/alice.sig.key")), "", rd("data/sig-empty.sig")),
-    () => u26.bundleVerify(rd("keys/alice.bundle"), { now: 1796256000 }),
-  ]) assert.throws(f, (e) => e instanceof U26Error && e.code === "unsupported" && /0x0208/.test(e.message));
-  // Structural decoding still works.
-  const b = u26.bundleDecode(rd("keys/alice.bundle"), { validate: false });
+test("composite signatures, bundles and signcrypt", () => {
+  const sk = u26.keygen("sig");
+  const pk = u26.publicKey(sk);
+  const s = u26.sign(sk, "message", { ctx: "ctx" });
+  assert.equal(s.length, 164162);
+  assert.equal(u26.verify(pk, "message", s, { ctx: "ctx" }), true);
+  assert.equal(u26.verify(pk, "message", s, { ctx: "ctX" }), false);
+  assert.equal(u26.verify(pk, "messagE", s, { ctx: "ctx" }), false);
+  // The official vectors verify too.
+  assert.equal(u26.verify(u26.publicKey(rd("keys/alice.sig.key")), "", rd("data/sig-empty.sig")), true);
+  // Official bundles validate at the vector time.
+  assert.deepEqual(u26.bundleVerify(rd("keys/alice.bundle"), { now: 1796256000 }), u26.fingerprint(rd("keys/alice.bundle")));
+  const b = u26.bundleDecode(rd("keys/alice.bundle"), { now: 1796256000 });
   assert.equal(b.userId, "alice@example.invalid");
-  assert.equal(b.validated, false);
-  assert.deepEqual(b.fingerprint, u26.fingerprint(rd("keys/alice.bundle")));
-  // Expired bundles are rejected before the signature is needed.
+  assert.equal(b.validated, true);
   assert.throws(() => u26.bundleVerify(rd("keys/alice.bundle"), { now: 4e9 }), (e) => e.code === "crypto");
+  // Bundle creation + signcrypt with our own signing key.
+  const kemSk = rd("keys/alice.kem.key"), kemPk = u26.publicKey(kemSk);
+  const nikePk = u26.publicKey(rd("keys/alice.nike.key"));
+  const nb = u26.bundleCreate({ sigKey: sk, kemPublicKey: kemPk, nikePublicKey: nikePk, userId: "me", created: 1000 });
+  assert.equal(u26.bundleDecode(nb, { validate: false }).userId, "me");
+  const c = u26.signcrypt(sk, [kemPk], "secret", { aad: "a" });
+  assert.deepEqual(new TextDecoder().decode(u26.decryptVerify(kemSk, pk, c, { aad: "a" })), "secret");
+  const other = u26.publicKey(rd("keys/bob.sig.key"));
+  assert.throws(() => u26.decryptVerify(kemSk, other, c, { aad: "a" }), (e) => e.code === "crypto");
 });
 
 test("protect / unprotect (test parameters) and the official vector", () => {
@@ -91,7 +102,7 @@ test("vector checker in wasm: primitives without CSIDH, protect, keys", () => {
 test("CLI: exit codes per docs/cli.md", () => {
   const cli = path.resolve(here, "../bin/u26.mjs");
   const run = (...a) => spawnSync(process.execPath, [cli, ...a], { encoding: "utf8" });
-  assert.equal(run("keygen", "sig", "/dev/null").status, 3);
+  assert.equal(run("verify", path.join(vec, "keys/alice.bundle"), "/dev/null", "/dev/null").status, 2);
   assert.equal(run("sign", "a", "b", "c", "--bogus", "1").status, 2);
   assert.equal(run("fingerprint", path.join(vec, "keys/alice.bundle")).stdout, toHex(u26.fingerprint(rd("keys/alice.bundle"))) + "\n");
   assert.equal(run("bundle-verify", path.join(vec, "keys/alice.bundle"), "--now=4000000000").status, 1);
@@ -105,7 +116,7 @@ test("worker helper runs stateless calls off the main thread", async () => {
     const sk = await w.keygen("kem-eph");
     const { ct, ms } = await w.kemEncaps(await w.publicKey(sk));
     assert.deepEqual(await w.kemDecaps(sk, ct), ms);
-    await assert.rejects(w.keygen("sig"), (e) => e.code === "unsupported");
+    await assert.rejects(w.keygen("nope"), (e) => e.code === "param");
   } finally {
     w.terminate();
   }

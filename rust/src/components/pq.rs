@@ -18,8 +18,9 @@ use purecrypto::ntru::{NtruHps4096821Ciphertext, NtruHps4096821DecapsKey, NtruHp
 use purecrypto::ntruprime::{Sntrup1277Ciphertext, Sntrup1277DecapsKey, Sntrup1277EncapsKey};
 use purecrypto::slhdsa;
 use purecrypto::sqisign::{SqisignL5PrivateKey, SqisignL5PublicKey};
+use purecrypto::{mqom, qruov, sdith, snova, uov};
 
-use super::{Info, KemComponent, SigComponent, UnsupportedSig, len_check};
+use super::{Info, KemComponent, SigComponent, len_check};
 use crate::error::{Error, Result};
 use crate::rng::{Rng, random_array};
 
@@ -266,6 +267,66 @@ impl SigComponent for Sqisign5 {
         Ok(p.verify(msg, sig))
     }
 }
+
+// ------------------------------------------------------------------ UOV, SNOVA, QR-UOV, MQOM, SDitH
+//
+// All five share purecrypto's shape: `PrivateKey::{generate, from_bytes, sign}`
+// and `PublicKey::{from_bytes, verify}` over a runtime `ParamSet`.
+
+macro_rules! param_sig {
+    ($ty:ident, $info:ident, $m:ident, $set:expr,
+     sign = |$k:ident, $msg:ident| $sign:expr,
+     verify = |$p:ident, $sg:ident, $vm:ident| $verify:expr) => {
+        struct $ty;
+        impl SigComponent for $ty {
+            fn info(&self) -> &'static Info {
+                &$info
+            }
+            fn keygen(&self) -> Result<(Vec<u8>, Vec<u8>)> {
+                let (sk, pk) = $m::PrivateKey::generate($set, &mut Rng);
+                Ok((pk.to_bytes().to_vec(), sk.to_bytes().to_vec()))
+            }
+            fn check_pk(&self, pk: &[u8]) -> Result<()> {
+                len_check(&$info, "public key", pk, $info.pk_len)?;
+                $m::PublicKey::from_bytes($set, pk).map(|_| ()).map_err(cerr($info.id))
+            }
+            fn check_sk(&self, sk: &[u8]) -> Result<()> {
+                len_check(&$info, "private key", sk, $info.sk_len)?;
+                $m::PrivateKey::from_bytes($set, sk).map(|_| ()).map_err(cerr($info.id))
+            }
+            fn sign(&self, sk: &[u8], msg: &[u8]) -> Result<Vec<u8>> {
+                self.check_sk(sk)?;
+                let $k = $m::PrivateKey::from_bytes($set, sk).map_err(cerr($info.id))?;
+                let $msg = msg;
+                $sign
+            }
+            fn verify(&self, pk: &[u8], msg: &[u8], sig: &[u8]) -> Result<bool> {
+                if !lens_ok(&$info, pk, sig) {
+                    return Ok(false);
+                }
+                let Ok($p) = $m::PublicKey::from_bytes($set, pk) else { return Ok(false) };
+                let ($sg, $vm) = (sig, msg);
+                Ok($verify)
+            }
+        }
+    };
+}
+
+param_sig!(Uov, UOV, uov, uov::ParamSet::VPkcSkc,
+    sign = |k, m| k.sign(&mut Rng, m).map_err(cerr(UOV.id)),
+    verify = |p, s, m| p.verify(s, m));
+param_sig!(Snova, SNOVA, snova, snova::ParamSet::VK,
+    sign = |k, m| Ok(k.sign(&mut Rng, m).map_err(cerr(SNOVA.id))?.as_bytes().to_vec()),
+    verify = |p, s, m| p.verify(s, m));
+param_sig!(Qruov, QRUOV, qruov, qruov::ParamSet::Cat5Q31L10Shake,
+    sign = |k, m| k.sign(&mut Rng, m).map_err(cerr(QRUOV.id)),
+    verify = |p, s, m| p.verify(s, m));
+param_sig!(Mqom, MQOM, mqom, mqom::ParamSet::L5Gf2ShorterCt,
+    sign = |k, m| Ok(k.sign(&mut Rng, m)),
+    verify = |p, s, m| p.verify(m, s));
+param_sig!(Sdith, SDITH, sdith, sdith::ParamSet::L5Short,
+    sign = |k, m| Ok(k.sign(&mut Rng, m)),
+    verify = |p, s, m| p.verify(s, m));
 
 // ------------------------------------------------------------------ KEM infos
 
@@ -541,11 +602,6 @@ static SIG_SLH_SHAKE: SlhDsa = SlhDsa { info: &SLH_SHAKE, set: slhdsa::ParamSet:
 static SIG_SLH_SHA2: SlhDsa = SlhDsa { info: &SLH_SHA2, set: slhdsa::ParamSet::Sha2_256s };
 static SIG_FAEST: Faest = Faest { info: &FAEST, set: faest::ParamSet::Faest256s };
 static SIG_FAEST_EM: Faest = Faest { info: &FAEST_EM, set: faest::ParamSet::FaestEm256s };
-static SIG_UOV: UnsupportedSig = UnsupportedSig(&UOV);
-static SIG_SNOVA: UnsupportedSig = UnsupportedSig(&SNOVA);
-static SIG_QRUOV: UnsupportedSig = UnsupportedSig(&QRUOV);
-static SIG_MQOM: UnsupportedSig = UnsupportedSig(&MQOM);
-static SIG_SDITH: UnsupportedSig = UnsupportedSig(&SDITH);
 
 pub(super) fn sig(id: u16) -> Option<&'static dyn SigComponent> {
     Some(match id {
@@ -556,11 +612,11 @@ pub(super) fn sig(id: u16) -> Option<&'static dyn SigComponent> {
         0x0205 => &SIG_FAEST,
         0x0206 => &SIG_FAEST_EM,
         0x0207 => &Mayo5,
-        0x0208 => &SIG_UOV,
-        0x0209 => &SIG_SNOVA,
-        0x020A => &SIG_QRUOV,
-        0x020B => &SIG_MQOM,
-        0x020C => &SIG_SDITH,
+        0x0208 => &Uov,
+        0x0209 => &Snova,
+        0x020A => &Qruov,
+        0x020B => &Mqom,
+        0x020C => &Sdith,
         0x020D => &Cross,
         0x020E => &Sqisign5,
         _ => return None,

@@ -37,6 +37,39 @@ export interface BundleInfo {
   validated: boolean;
 }
 
+export interface X509Extension {
+  name: string;
+  oid: string;
+  critical: boolean;
+  /** Decoded for basicConstraints ({cA, pathLen}), keyUsage / extKeyUsage / subjectAltName (string[]),
+   *  subjectKeyIdentifier (hex), authorityKeyIdentifier ({keyIdentifier}); hex (≤ 64 bytes) otherwise. */
+  value: unknown;
+}
+
+export interface X509PublicKeyInfo {
+  algorithm: { name: string; oid: string };
+  keyBytes: number;
+  u26?: { kind: "sig" | "kem" | "nike"; profile: number; profileName: string; displayId: string; components: number };
+  rsaBits?: number;
+  curve?: string;
+}
+
+export interface X509Info {
+  kind: "certificate" | "csr" | "crl";
+  version: number;
+  serial?: string;
+  subject: string | null;
+  issuer: string | null;
+  validity?: Record<string, string | number | null>;
+  publicKey?: X509PublicKeyInfo;
+  signatureAlgorithm: { name: string; oid: string };
+  extensions: X509Extension[];
+  attributes?: { name: string; oid: string; publicKey?: X509PublicKeyInfo }[];
+  revokedCount?: number;
+  sizes: { total: number; tbs: number; publicKeyInfo: number; signature: number };
+  fingerprints: { sha256: string; publicKeySha256?: string };
+}
+
 export const KINDS: readonly Kind[];
 
 export class U26 {
@@ -104,6 +137,26 @@ export class U26 {
     now?: number;
     knownBundles?: BytesLike[];
   }): HandshakeResponder;
+
+  x509SelfSigned(p: { sigKey: BytesLike; subject: string; days?: number; isCA?: boolean; now?: number }): Uint8Array;
+  x509Issue(p: {
+    caKey: BytesLike;
+    caCert: BytesLike;
+    subjectPublicKey: BytesLike;
+    subject: string;
+    days?: number;
+    isCA?: boolean;
+    san?: string[];
+    now?: number;
+  }): Uint8Array;
+  csrCreate(p: { key: BytesLike; signingKey?: BytesLike; subject: string }): Uint8Array;
+  x509IssueFromCsr(p: { caKey: BytesLike; caCert: BytesLike; csr: BytesLike; days?: number; now?: number }): Uint8Array;
+  x509Parse(derOrPem: BytesLike): X509Info;
+  x509Verify(certOrCsr: BytesLike, issuer?: BytesLike | null, opts?: { now?: number }): { valid: boolean; reason: string };
+  pemEncode(label: string, der: BytesLike): string;
+  pemDecode(text: string | BytesLike): { label: string; der: Uint8Array }[];
+  toPem(object: BytesLike): string;
+  readObject(pemOrBinary: BytesLike): Uint8Array;
 
   runVectors(
     read: (path: string) => BytesLike,

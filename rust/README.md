@@ -2,14 +2,12 @@
 
 This is the third implementation of [SPEC.md](../SPEC.md) (draft v0.2), after `python/` and `go/`. All cryptography
 comes from **purecrypto** (pure Rust, no foreign code), pinned to git rev
-`28e531b744fb235547af9c3cd147aee96af8f6c4`. The only U26-specific crypto code is the combiners and CSIDH-4096,
+`0dc0fd657254bfd653d9704631104c9bd2ffd1c3` (pushed master). The only U26-specific crypto code is the combiners and CSIDH-4096,
 which purecrypto lacks.
 
 **Status:** see [COMPAT.md](COMPAT.md).
 
-- Five signature components are **missing** from purecrypto: UOV, SNOVA, QR-UOV, MQOM, SDitH. Every U26-SIG
-  operation is therefore *unsupported*, and with it bundles, signcryption and handshake authentication. Each one
-  returns `Error::Unsupported(alg_id)`.
+- All 46 components are implemented. purecrypto now has UOV, SNOVA, QR-UOV, MQOM and SDitH.
 - **BIKE-L5 mismatches** the pinned liboqs version: purecrypto implements spec v5.2, liboqs 0.17.0-rc1 implements
   v5.1. As a result, KEM-MAX ciphertexts do not interoperate with the Python and Go implementations.
 - Everything else is byte compatible with the official vectors.
@@ -19,7 +17,7 @@ which purecrypto lacks.
 | Path | Contents |
 |---|---|
 | `src/sym.rs` | §2: THash, KMAC256, TKDF, TMAC, TStream, DEM records |
-| `src/components/` | §3: uniform `SigComponent` / `KemComponent` / `NikeComponent` traits and the registry (`classical.rs`, `pq.rs`, `ffdh.rs`). Unsupported components are registered placeholders. |
+| `src/components/` | §3: uniform `SigComponent` / `KemComponent` / `NikeComponent` traits and the registry (`classical.rs`, `pq.rs`, `ffdh.rs`). Placeholders for unsupported components remain available (none is used at the current pin). |
 | `src/components/csidh.rs`, `csidh_field.rs` | §3.6: CSIDH-4096. Group action, supersingularity validation, a DP-optimised evaluation strategy. Field arithmetic is purecrypto's `MontModulus<64>`, or a portable 32-bit-limb backend on wasm32. |
 | `src/keys.rs` | §4: composite keys, fingerprints, canonical parsing |
 | `src/sig.rs`, `kem.rs`, `enc.rs`, `nike.rs` | §5, §6, §7.1 |
@@ -50,20 +48,8 @@ cargo test --release -- --ignored           # slow tests: CSIDH, NIKE-MAX, hands
 
 ### Official vector results
 
-`u26 vectors ../vectors` reports **209 passed, 19 failed, 43 skipped** and exits 1, after about 1 min 50 s.
-Those 271 lines are 238 official checks (176 pass, 19 fail, 43 skip) plus 33 `-partial` checks, which all pass.
+`u26 vectors ../vectors` reports **219 passed, 19 failed, 0 skipped** and exits 1.
 
-- **SKIP (43):** the checks that need U26-SIG, because of the 5 unsupported components:
-  - 30 of the 32 `sig/*` cases. `sig-wrong-key` and `sig-truncated` are decided before any component runs, and
-    they pass.
-  - 3 bundles.
-  - 10 component signature vectors (valid and invalid, for each of UOV, SNOVA, QR-UOV, MQOM and SDitH).
-
-  For each skipped sig and bundle check, a `<name>-partial` check verifies the components that are available. It
-  shows that μ, M', `input_i`, the AND logic and the bundle body are byte compatible: each valid case verifies,
-  each corrupted case fails in the corrupted component, and corruptions in an unsupported component go
-  undetected, as expected. The handshake checker has the same `-partial` mechanism for the key schedule and the
-  confirmations.
 - **FAIL (19):** exactly the checks that decapsulate a BIKE-L5 ciphertext produced by liboqs (COMPAT.md):
   - `component-kem/BIKE-L5` with the valid ciphertext. The implicit-rejection vector passes.
   - All 6 `kem/*` cases.
@@ -102,9 +88,28 @@ It implements [docs/cli.md](../docs/cli.md) (impl name `rust`):
 - `hs-initiate`, `hs-respond` (stdio framing, JSON report)
 
 Exit codes are 0, 1 (a cryptographic check failed), 2 (usage or malformed input) and 3 (unsupported component,
-which the interop harness counts as a skip). An operation that needs an unsupported component prints
-`u26: unsupported component 0x0208 (OV-V-pkc-skc): …` and exits 3. Unknown options exit 2. This currently applies to `keygen sig`, `sign`, `verify`, `signcrypt`, `decrypt-verify`, both `bundle-*`
-commands and both `hs-*` commands.
+which the interop harness counts as a skip). Exit 3 is reserved for a component the build cannot run; with the current purecrypto pin, no command
+uses it. Unknown options exit 2.
+
+### X.509 and PEM (docs/x509.md; not part of the interop contract yet)
+
+| Command | Effect |
+|---|---|
+| `u26 x509-selfsign <sig.key> <subject> <out> [--days N] [--ca] [--now T] [--pem]` | Self-signed certificate for a U26-SIG-MAX key (a root CA with `--ca`). `subject` is RFC 4514, e.g. `"CN=Root,O=Example,C=FR"`. |
+| `u26 x509-issue <ca.key> <ca.crt> <subject.pub> <subject> <out> [--days N] [--ca] [--san a,b] [--now T] [--pem]` | Certificate for any U26 SIG/KEM/NIKE public key. keyUsage follows the key type. SAN entries are DNS names, emails (`@`), URIs (`://`) or IP addresses. |
+| `u26 csr-create <key> <subject> <out> [--signing-key sig.key] [--pem]` | PKCS#10 CSR. A SIG key signs itself. A KEM or NIKE key needs `--signing-key` (carried in `id-u26-at-signing-key`). |
+| `u26 x509-from-csr <ca.key> <ca.crt> <csr> <out> [--days N] [--now T] [--pem]` | Verifies the CSR, then issues a certificate for it. |
+| `u26 x509-show <cert\|csr\|crl>` | Prints a JSON description of any certificate, CSR or CRL, U26 or not. |
+| `u26 x509-verify <cert\|csr\|crl> [--issuer crt] [--now T]` | Exit 0 if valid. Exit 1 with the reason (`expired`, `issuer name mismatch`, `signature invalid: …`, `unsupported algorithm (…)`) otherwise. |
+| `u26 pem <in> <out> [--label L]` | Binary to PEM (the label comes from the U26 header or the X.509 kind), or PEM to binary (the label is checked). |
+
+Every command (and every key argument of the docs/cli.md commands) accepts objects as raw binary or as PEM.
+
+Implementation: `src/x509.rs`.
+- DER encoding and decoding use purecrypto's `der` module.
+- OIDs are encoded in u26 itself, because purecrypto's OID helpers take 64-bit arcs, and the UUID arc of `id-u26` is 128-bit.
+- U26 signatures use U26-SIG with the per-structure context (`"U26-X509-v1 certificate"`, `"… csr"`, `"… crl"`).
+- Every other signature algorithm is verified through purecrypto's `x509::AnyPublicKey::verify`. That covers RSA PKCS#1/PSS, ECDSA, EdDSA, ML-DSA and SLH-DSA.
 
 ## WebAssembly
 

@@ -1,6 +1,6 @@
 # purecrypto ↔ U26 compatibility report
 
-purecrypto at `28e531b744fb235547af9c3cd147aee96af8f6c4` (git dependency, not on crates.io), checked against the
+purecrypto at `0dc0fd657254bfd653d9704631104c9bd2ffd1c3` (pushed master; previously `28e531b7`) (git dependency, not on crates.io), checked against the
 official vectors (`vectors/`, SPEC v0.2, format 1).
 
 How each status was established:
@@ -18,25 +18,28 @@ How each status was established:
 
 ## Summary for the purecrypto maintainer
 
-**Missing (no implementation in purecrypto), 6 components:**
+**Missing: none.** The five signature schemes that were missing at `28e531b7` are wired and byte compatible with the
+vectors (verification of liboqs signatures, loading of the liboqs private keys, sign→verify):
 
-| ID | Component (pinned name) | Needed for |
-|---|---|---|
-| 0x0208 | UOV OV-V, compressed pk/sk (`OV-V-pkc-skc`, liboqs 0.17.0-rc1) | U26-SIG |
-| 0x0209 | SNOVA V-K (`SNOVA_V_K`) | U26-SIG |
-| 0x020A | QR-UOV 5q31L10 (`QRUOV-5q31L10-shake`) | U26-SIG |
-| 0x020B | MQOM v3 cat-5 (`mqom3_cat5_gf2_shorter_ct`) | U26-SIG |
-| 0x020C | SDitH v3 L5 (`SDitH3-L5-gf2-short`) | U26-SIG |
-| 0x2201 | CSIDH-4096 | U26-NIKE (implemented in the u26 crate on purecrypto's `bignum::MontModulus<64>`, see below) |
+- UOV OV-V-pkc-skc (`uov::ParamSet::VPkcSkc`)
+- SNOVA V-K (`snova::ParamSet::VK`)
+- QR-UOV 5q31L10-shake (`qruov::ParamSet::Cat5Q31L10Shake`)
+- MQOM v3 cat-5 gf2-shorter-ct (`mqom::ParamSet::L5Gf2ShorterCt`)
+- SDitH v3 L5 gf2-short (`sdith::ParamSet::L5Short`)
 
-Because U26-SIG is a strict AND of all 23 components, the five missing signature schemes block **every** U26-SIG
-operation (sign, verify, keygen). That in turn blocks key bundles, signcryption and handshake authentication.
+**CSIDH: purecrypto's new `csidh` module is not usable for U26**, so u26 keeps its own `src/components/csidh.rs`.
+The module offers only CSIDH-512 (exponents in [−5, 5]) and CSIDH-1024 ([−2, 2]): their primes, one-signed-byte
+key encoding and little-endian `A` encoding are those of the csidh-20261201 reference. SPEC §3.6 needs the SQALE
+4096-bit prime with all 417 primes at ±1, the 53-byte bit-packed key, big-endian `I2OSP(A, 512)`, and the
+Algorithm-3 supersingularity validation with 32 points. Making U26 switch would need a CSIDH-4096 (SQALE p4096,
+±1^417) parameter set with a raw exponent-vector action. purecrypto's action is constant time (dummy isogenies),
+which the u26 version is not.
 
 **Mismatch (implemented, but not wire compatible with the pin), 1 component:**
 
 | ID | Component | Finding |
 |---|---|---|
-| 0x1206 | BIKE-L5 | purecrypto implements **BIKE spec v5.2** (2024-10-10, `e = H(m, μ)`). liboqs 0.17.0-rc1's BIKE-L5 behaves like **v5.1** (`e = H(m)`). Decapsulating an honest liboqs ciphertext with the vector key takes purecrypto's implicit-rejection path. It returns `K(σ, C)`, and changing σ in the key changes the output. Conversely, an honest purecrypto ciphertext is rejected by liboqs. The corrupted-ciphertext vector (implicit rejection `K(σ, C)`) **does** match. So the key conversion, the decoder input and the rejection KDF are right, and only the `H` of the FO transform differs. **purecrypto needs a v5.1 (liboqs-compatible) BIKE variant, or the U26 pin must move to v5.2.** |
+| 0x1206 | BIKE-L5 | purecrypto implements **BIKE spec v5.2** (2024-10-10, `e = H(m, μ)`). liboqs 0.17.0-rc1's BIKE-L5 behaves like **v5.1** (`e = H(m)`). Decapsulating an honest liboqs ciphertext with the vector key takes purecrypto's implicit-rejection path. It returns `K(σ, C)`, and changing σ in the key changes the output. Conversely, an honest purecrypto ciphertext is rejected by liboqs. The corrupted-ciphertext vector (implicit rejection `K(σ, C)`) **does** match. So the key conversion, the decoder input and the rejection KDF are right, and only the `H` of the FO transform differs. **This is still the case at `0dc0fd65`: the `bike` module only implements v5.2 (its docs mention v5.1/liboqs only to say it is not wire compatible). purecrypto needs a v5.1 (liboqs-compatible) BIKE variant, or the U26 pin must move to v5.2.** |
 
 The BIKE mismatch alone makes every U26-KEM-MAX operation (`kem.json`, `enc.json`, the handshake's static and
 ephemeral KEM) disagree with liboqs-based peers. It is not a U26 logic error. With the liboqs BIKE shared secret
@@ -66,8 +69,7 @@ Statuses:
 
 - **OK**: byte compatible with the vectors in both directions, and the vector private keys load.
 - **MISMATCH**: implemented but not wire compatible.
-- **MISSING**: no purecrypto implementation.
-- **OK†**: implemented in u26 itself.
+- - **OK†**: implemented in u26 itself.
 
 ### Signature components (U26-SIG-MAX, 0x0001)
 
@@ -89,11 +91,11 @@ Statuses:
 | 0x0205 | FAEST-256S (v3) | `faest::PrivateKey::sign`, `ParamSet::Faest256s` | OK |
 | 0x0206 | FAEST-EM-256S (v3) | `faest`, `ParamSet::FaestEm256s` | OK |
 | 0x0207 | MAYO-5 | `mayo::Mayo5PrivateKey::sign`, `Mayo5PublicKey::verify` | OK. purecrypto's "Round 3" MAYO **is** wire compatible with liboqs 0.17.0-rc1 MAYO-5. |
-| 0x0208 | UOV OV-V-pkc-skc | — | **MISSING** |
-| 0x0209 | SNOVA V-K | — | **MISSING** |
-| 0x020A | QR-UOV 5q31L10 | — | **MISSING** |
-| 0x020B | MQOM v3 cat-5 | — | **MISSING** |
-| 0x020C | SDitH v3 L5 | — | **MISSING** |
+| 0x0208 | UOV OV-V-pkc-skc | `uov::PrivateKey::sign`, `ParamSet::VPkcSkc` | OK (sk 32, pk 446992) |
+| 0x0209 | SNOVA V-K | `snova::PrivateKey::sign`, `ParamSet::VK` | OK |
+| 0x020A | QR-UOV 5q31L10-shake | `qruov`, `ParamSet::Cat5Q31L10Shake` | OK |
+| 0x020B | MQOM v3 cat-5 gf2-shorter-ct | `mqom`, `ParamSet::L5Gf2ShorterCt` (note `verify(msg, sig)` order) | OK |
+| 0x020C | SDitH v3 L5 gf2-short | `sdith`, `ParamSet::L5Short` | OK |
 | 0x020D | CROSS-RSDP(G)-256-small v2.2 | `cross::PrivateKey::sign`, `ParamSet::RsdpG256Small` | OK |
 | 0x020E | SQIsign level 5 (p664, pk 169 / sk 549 / sig 406) | `sqisign::SqisignL5PrivateKey::sign`, `SqisignL5PublicKey::verify` | OK (liboqs sk loads directly) |
 
@@ -151,12 +153,7 @@ Statuses:
 
 ## Vector results (`u26 vectors ../vectors`)
 
-**209 passed, 19 failed, 43 skipped.** Of the 238 official checks, 176 pass, 19 fail and 43 skip; the other 33
-lines are `-partial` checks, which all pass.
-
-- **FAIL:** all 19 failures are BIKE-L5 interop: `component-kem/BIKE-L5` (valid ciphertext), the 6 `kem/*` cases,
-  7 `enc/*` decryptions and 5 `hs/*` steps.
-- **SKIP:** all 43 skips are U26-SIG: 30 `sig/*` cases, 3 bundles and 10 component signatures.
-- **`-partial` checks:** these run the supported components of the skipped signature and bundle checks.
-
-See README.md for details.
+**219 passed, 19 failed, 0 skipped.** All 19 failures are BIKE-L5 interop: `component-kem/BIKE-L5` (the valid
+ciphertext), the 6 `kem/*` cases, 7 `enc/*` decryptions and 5 `hs/*` steps. Nothing is skipped any more.
+`examples/diag_vectors.rs` (with `examples/liboqs_overrides.py`) shows that everything except BIKE is byte
+compatible.

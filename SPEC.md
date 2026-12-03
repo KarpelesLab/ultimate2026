@@ -844,7 +844,8 @@ signatures are rejected, even where a library reports only a maximum length.
   Vectors for randomized operations are checked by verification or decryption with the given keys, not by regenerating them.
 
 Protocols that carry U26 define their own framing, record protection and alerts. `docs/tls.md` describes how
-TLS 1.3 uses U26 (informative).
+TLS 1.3 uses U26 (informative). `docs/x509.md` defines how U26 keys and signatures appear in X.509 certificates, CSRs and
+CRLs, and the PEM labels for U26 objects.
 
 ## 13. Open issues before 1.0
 

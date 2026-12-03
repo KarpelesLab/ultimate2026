@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 260" role="img" aria-label="Padlocks nested inside padlocks">
+  <path d="M50.00 110.00 V62.00 A50.00 50.00 0 0 1 150.00 62.00 V110.00" fill="none" stroke="#B08D2E" stroke-width="24.00" stroke-linecap="butt"/>
+  <rect x="0.00" y="100.00" width="200.00" height="160.00" rx="26.00" fill="#1B2430"/>
+  <path d="M73.00 173.20 V147.28 A27.00 27.00 0 0 1 127.00 147.28 V173.20" fill="none" stroke="#B08D2E" stroke-width="12.96" stroke-linecap="butt"/>
+  <rect x="46.00" y="167.80" width="108.00" height="86.40" rx="14.04" fill="#2A8C9A"/>
+  <path d="M85.42 207.33 V193.33 A14.58 14.58 0 0 1 114.58 193.33 V207.33" fill="none" stroke="#B08D2E" stroke-width="7.00" stroke-linecap="butt"/>
+  <rect x="70.84" y="204.41" width="58.32" height="46.66" rx="7.58" fill="#8A5AA0"/>
+  <circle cx="100.00" cy="220.28" r="6.42" fill="#F3F5F2"/>
+  <path d="M96.50 221.21 L94.75 238.00 H105.25 L103.50 221.21 Z" fill="#F3F5F2"/>
+</svg>

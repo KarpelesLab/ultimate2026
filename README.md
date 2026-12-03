@@ -1,4 +1,4 @@
-<p align="center"><img src="web/brand/logo.svg" alt="ALL THE ALGORITHMS: a figure raising a key ring, one key per algorithm family" width="560"></p>
+<p align="center"><img src="web/brand/logo.svg" alt="Padlocks nested inside padlocks: all the algorithms." width="520"></p>
 
 # ultimate2026
 

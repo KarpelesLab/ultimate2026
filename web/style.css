@@ -71,7 +71,8 @@ h1 {
   margin: 0 0 2rem;
   max-width: 11ch;
 }
-.lede { max-width: var(--measure); font-size: clamp(1.15rem, 1.6vw, 1.35rem); margin: 0 0 3.5rem; }
+.lede { max-width: var(--measure); font-size: clamp(1.15rem, 1.6vw, 1.35rem); margin: 0 0 1.25rem; }
+.aside { max-width: var(--measure); font-size: 1rem; color: var(--muted); margin: 0 0 3.5rem; }
 
 .ribbon-figure { margin: 0; }
 .ribbon-switch { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }

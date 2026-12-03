@@ -1,4 +1,5 @@
-//! `u26 vectors <dir> [parts]`: checks the official test vectors
+//! The official test-vector checker (`u26 vectors <dir> [parts]`, and the same
+//! code in WebAssembly for `node js/bin/u26.mjs vectors`): checks the official test vectors
 //! (vectors/README.md). One PASS/FAIL/SKIP line per check, then a summary.
 //!
 //! Checks that need a component purecrypto lacks print
@@ -7,18 +8,17 @@
 //! part is reported as a separate `<name>-partial` check.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
 
-use ultimate2026::bundle::Bundle;
-use ultimate2026::components::{self, csidh};
-use ultimate2026::encoding::{hex, unhex};
-use ultimate2026::hs::{self, HsState, Responder, Transport};
-use ultimate2026::keys::{PrivateKey, PublicKey};
-use ultimate2026::sym::{self, DemKeys};
-use ultimate2026::{Error, enc, kem, nike, protect, sig};
+use crate::bundle::Bundle;
+use crate::components::{self, csidh};
+use crate::encoding::{hex, unhex};
+use crate::hs::{self, HsState, Responder, Transport};
+use crate::keys::{PrivateKey, PublicKey};
+use crate::sym::{self, DemKeys};
+use crate::{Error, enc, kem, nike, protect, sig};
 
-use super::json::{self, Value};
+pub mod json;
+use json::Value;
 
 pub const ALL_PARTS: &[&str] =
     &["manifest", "primitives", "components", "sig", "kem", "enc", "nike", "bundle", "protect", "hs"];
@@ -29,13 +29,13 @@ enum Outcome {
     Skip(String),
 }
 
-struct Checker {
-    root: PathBuf,
+struct Checker<'a> {
+    files: &'a dyn Files,
+    out: &'a mut dyn FnMut(&str),
     pass: usize,
     fail: usize,
     skip: usize,
     keys: HashMap<String, PrivateKey>,
-    verbose_time: bool,
 }
 
 fn uh(s: &str) -> Vec<u8> {
@@ -100,9 +100,9 @@ fn partial_sig(pk: &PublicKey, msg: &[u8], s: &[u8], ctx: &[u8]) -> Option<bool>
     Some(all)
 }
 
-impl Checker {
+impl Checker<'_> {
     fn read(&self, rel: &str) -> Vec<u8> {
-        std::fs::read(self.root.join(rel)).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"))
+        self.files.read(rel)
     }
     fn load(&self, name: &str) -> Value {
         json::parse(&String::from_utf8(self.read(name)).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -118,15 +118,15 @@ impl Checker {
         match o {
             Outcome::Pass => {
                 self.pass += 1;
-                println!("PASS {group}/{name}");
+                (self.out)(&format!("PASS {group}/{name}"));
             }
             Outcome::Fail(d) => {
                 self.fail += 1;
-                println!("FAIL {group}/{name} {d}");
+                (self.out)(&format!("FAIL {group}/{name} {d}"));
             }
             Outcome::Skip(d) => {
                 self.skip += 1;
-                println!("SKIP {group}/{name} ({d})");
+                (self.out)(&format!("SKIP {group}/{name} ({d})"));
             }
         }
     }
@@ -180,10 +180,8 @@ impl Checker {
         self.check("constants", "ffdhe8192_p", components::ffdhe8192_p_bytes() == uh(v.str("ffdhe8192_p")));
         self.check("constants", "csidh_p", csidh::p_bytes() == uh(v.str("csidh_p")));
         for (i, t) in v.arr("csidh").iter().enumerate() {
-            let t0 = Instant::now();
             let ex = csidh::sk_to_exps(&uh(t.str("sk"))).unwrap();
             let got = csidh::group_action(&uh(t.str("A_in")), &ex).unwrap();
-            self.timed(t0);
             self.check("csidh", &i.to_string(), got == uh(t.str("A_out")));
         }
         for t in v.arr("csidh_exponents") {
@@ -196,19 +194,11 @@ impl Checker {
                     _ => 0,
                 })
                 .collect();
-            let t0 = Instant::now();
             let got = csidh::group_action(&uh(t.str("A_in")), &ex).unwrap();
-            self.timed(t0);
             self.check("csidh_exponents", t.str("name"), got == uh(t.str("A_out")));
         }
         for (i, t) in v.arr("csidh_validate").iter().enumerate() {
             self.check("csidh_validate", &i.to_string(), csidh::validate(&uh(t.str("A"))) == t.bool("valid"));
-        }
-    }
-
-    fn timed(&self, t0: Instant) {
-        if self.verbose_time {
-            eprintln!("  ({:.2} s)", t0.elapsed().as_secs_f64());
         }
     }
 
@@ -248,13 +238,11 @@ impl Checker {
             let p = self.key(t.str("peer"));
             let alg = t.int("alg") as u16;
             let c = components::nike(alg).unwrap();
-            let t0 = Instant::now();
             let o = match c.dh(k.component(alg).unwrap(), p.public.component(alg).unwrap()) {
                 Ok(z) if z == uh(t.str("shared")) => Outcome::Pass,
                 Ok(_) => Outcome::Fail("mismatch".into()),
                 Err(e) => from_err(&e),
             };
-            self.timed(t0);
             self.result("component-nike", t.str("name"), o);
         }
     }
@@ -375,7 +363,7 @@ impl Checker {
                     // and the validation of every supported component key.
                     if let Ok(b) = Bundle::decode_unvalidated(&raw) {
                         let body_len = raw.len() - 4 - b.signature.len();
-                        let sig_ok = partial_sig(&b.sig_pk, &raw[..body_len], &b.signature, ultimate2026::bundle::BUNDLE_CTX);
+                        let sig_ok = partial_sig(&b.sig_pk, &raw[..body_len], &b.signature, crate::bundle::BUNDLE_CTX);
                         let keys_ok = [&b.sig_pk, &b.kem_pk, &b.nike_pk].iter().all(|pk| {
                             pk.parts.iter().all(|(a, v)| {
                                 let ok = match pk.kind() {
@@ -637,23 +625,23 @@ impl Checker {
     }
 }
 
-/// Runs the checker; returns the process exit code.
-pub fn run(dir: &Path, parts: Option<&str>) -> i32 {
+/// Source of the vector files (paths relative to the vectors directory).
+pub trait Files {
+    fn read(&self, rel: &str) -> Vec<u8>;
+}
+
+/// Runs the checker over `parts` (comma-separated; default: every official
+/// part). `out` receives one line per check, then a blank line and the summary;
+/// `log` receives progress lines. Returns the exit code (0 iff nothing failed,
+/// 2 for an unknown part).
+pub fn run(files: &dyn Files, parts: Option<&str>, out: &mut dyn FnMut(&str), log: &mut dyn FnMut(&str)) -> i32 {
     let selected: Vec<String> = match parts {
         Some(p) => p.split(',').map(|s| s.trim().to_string()).collect(),
         None => ALL_PARTS.iter().map(|s| s.to_string()).collect(),
     };
-    let mut c = Checker {
-        root: dir.to_path_buf(),
-        pass: 0,
-        fail: 0,
-        skip: 0,
-        keys: HashMap::new(),
-        verbose_time: std::env::var_os("U26_TIMING").is_some(),
-    };
+    let mut c = Checker { files, out, pass: 0, fail: 0, skip: 0, keys: HashMap::new() };
     for part in &selected {
-        eprintln!("== {part}");
-        let t0 = Instant::now();
+        log(&format!("== {part}"));
         match part.as_str() {
             "manifest" => c.manifest(),
             "primitives" => c.primitives(),
@@ -667,13 +655,13 @@ pub fn run(dir: &Path, parts: Option<&str>) -> i32 {
             "hs" => c.hs(),
             "keys" => c.keys_part(),
             other => {
-                eprintln!("unknown part {other}");
+                log(&format!("unknown part {other}"));
                 return 2;
             }
         }
-        eprintln!("   {part}: {:.1} s", t0.elapsed().as_secs_f64());
     }
-    println!();
-    println!("{} passed, {} failed, {} skipped", c.pass, c.fail, c.skip);
+    let summary = format!("{} passed, {} failed, {} skipped", c.pass, c.fail, c.skip);
+    (c.out)("");
+    (c.out)(&summary);
     if c.fail == 0 { 0 } else { 1 }
 }

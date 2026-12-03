@@ -1,9 +1,6 @@
 //! The `u26` command (docs/cli.md interop contract), plus `u26 vectors`.
 
-#[path = "cli/json.rs"]
-mod json;
-#[path = "cli/vectors.rs"]
-mod vectors;
+use ultimate2026::vectors::{self, json};
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -23,12 +20,15 @@ const IMPL: &str = "rust";
 enum Fail {
     Check(String),
     Usage(String),
+    /// Exit 3: a component the operation needs is not available (docs/cli.md).
+    Unsupported(String),
 }
 
 impl From<Error> for Fail {
     fn from(e: Error) -> Self {
         match e {
             Error::Crypto(_) | Error::Component { .. } => Fail::Check(e.to_string()),
+            Error::Unsupported(_) => Fail::Unsupported(e.to_string()),
             _ => Fail::Usage(e.to_string()),
         }
     }
@@ -45,7 +45,8 @@ type R<T> = Result<T, Fail>;
 /// Maps any library error to a check failure, except usage-type errors.
 fn check<T>(r: ultimate2026::Result<T>) -> R<T> {
     r.map_err(|e| match e {
-        Error::Unsupported(_) | Error::Param(_) => Fail::Usage(e.to_string()),
+        Error::Unsupported(_) => Fail::Unsupported(e.to_string()),
+        Error::Param(_) => Fail::Usage(e.to_string()),
         e => Fail::Check(e.to_string()),
     })
 }
@@ -138,7 +139,7 @@ fn priv_key(p: &str) -> R<PrivateKey> {
 
 fn pub_key(p: &str) -> R<PublicKey> {
     PublicKey::decode(&read(p)?).map_err(|e| match e {
-        Error::Unsupported(_) => usage(&format!("{p}: {e}")),
+        Error::Unsupported(_) => Fail::Unsupported(format!("{p}: {e}")),
         e => usage(&format!("{p}: {e}")),
     })
 }
@@ -283,8 +284,10 @@ fn run(cmd: &str, a: &Args) -> R<()> {
         "nike" => {
             a.n(2)?;
             let sk = priv_key(&a.pos[0])?;
-            let peer = PublicKey::decode_unvalidated(&read(&a.pos[1])?, None).map_err(|e| usage(&e.to_string()))?;
-            out_hex(&check(nike::agree(&sk, &peer))?);
+            // An unparsable or invalid peer key exits 2; a component error exits 1.
+            let peer = pub_key(&a.pos[1])?;
+            let (k, _) = check(nike::agree_parts(&sk, &peer, false))?;
+            out_hex(&k);
             Ok(())
         }
         "bundle-create" => {
@@ -321,7 +324,7 @@ fn run(cmd: &str, a: &Args) -> R<()> {
             write(&a.pos[1], &pt)
         }
         "hs-initiate" => {
-            let t = now();
+            let t = a.int("--now")?.unwrap_or_else(now);
             let own = check(Bundle::decode(&read(a.req("--bundle")?)?, t))?;
             let peer = check(Bundle::decode(&read(a.req("--peer-bundle")?)?, t))?;
             let report_path = a.req("--report")?.to_string();
@@ -374,9 +377,9 @@ fn run(cmd: &str, a: &Args) -> R<()> {
                 return Err(Fail::Check("ping must not be final".into()));
             }
             send(&check(tr.seal(format!("pong from {IMPL}").as_bytes(), true))?)?;
-            let (_, fin) = check(tr.open(&recv()?))?;
-            if !fin {
-                return Err(Fail::Check("expected the initiator's final record".into()));
+            let (last, fin) = check(tr.open(&recv()?))?;
+            if !fin || !last.is_empty() {
+                return Err(Fail::Check("expected the initiator's empty final record".into()));
             }
             let (_, _, sid) = r.st.split();
             report(&report_path, &sid, &r.st.h, &ping, Some(&peer.user_id))
@@ -395,6 +398,29 @@ fn run(cmd: &str, a: &Args) -> R<()> {
     }
 }
 
+/// Options each command accepts (docs/cli.md); anything else exits 2.
+fn check_options(cmd: &str, a: &Args) -> R<()> {
+    let allowed: &[&str] = match cmd {
+        "sign" | "verify" => &["--ctx"],
+        "encrypt" => &["--aad", "--anon", "--chunk"],
+        "signcrypt" => &["--aad", "--anon"],
+        "decrypt" | "decrypt-verify" => &["--aad"],
+        "bundle-create" => &["--created", "--expires"],
+        "bundle-verify" => &["--now"],
+        "protect" => &["--pass", "--test-params"],
+        "unprotect" => &["--pass", "--test-mode"],
+        "hs-initiate" => &["--bundle", "--sig-key", "--nike-key", "--peer-bundle", "--prologue", "--cached", "--now", "--report"],
+        "hs-respond" => &["--bundle", "--sig-key", "--kem-key", "--nike-key", "--known-bundle", "--prologue", "--now", "--report"],
+        _ => &[],
+    };
+    for k in a.opts.keys().chain(a.flags.iter()) {
+        if !allowed.contains(&k.as_str()) {
+            return Err(usage(&format!("unknown option {k} for {cmd}")));
+        }
+    }
+    Ok(())
+}
+
 const HELP: &str = "usage: u26 <command> ... (see docs/cli.md)
   keygen <sig|kem|nike|kem-eph> <out.key>     pubkey <in.key> <out.pub>     fingerprint <file>
   sign <key> <msg> <out.sig> [--ctx HEX]      verify <pub> <msg> <sig> [--ctx HEX]
@@ -407,7 +433,7 @@ const HELP: &str = "usage: u26 <command> ... (see docs/cli.md)
   bundle-create <sig.key> <kem.pub> <nike.pub> <user-id> <out> [--created T] [--expires T]
   bundle-verify <bundle> [--now T]
   protect <in> <out> --pass HEX [--test-params]      unprotect <in> <out> --pass HEX [--test-mode]
-  hs-initiate --bundle B --sig-key K --nike-key K --peer-bundle B [--prologue HEX] [--cached] --report OUT
+  hs-initiate --bundle B --sig-key K --nike-key K --peer-bundle B [--prologue HEX] [--cached] [--now T] --report OUT
   hs-respond --bundle B --sig-key K --kem-key K --nike-key K [--known-bundle B]... [--prologue HEX] [--now T] --report OUT
   vectors <dir> [part,part,...]                components";
 
@@ -426,14 +452,34 @@ fn main() -> ExitCode {
             eprintln!("usage: u26 vectors <dir> [parts]");
             return ExitCode::from(2);
         };
-        return ExitCode::from(vectors::run(Path::new(dir), argv.get(2).map(|s| s.as_str())) as u8);
+        struct Dir<'a>(&'a Path);
+        impl vectors::Files for Dir<'_> {
+            fn read(&self, rel: &str) -> Vec<u8> {
+                std::fs::read(self.0.join(rel)).unwrap_or_else(|e| panic!("cannot read {rel}: {e}"))
+            }
+        }
+        let t0 = std::time::Instant::now();
+        let code = vectors::run(
+            &Dir(Path::new(dir)),
+            argv.get(2).map(|s| s.as_str()),
+            &mut |l| println!("{l}"),
+            &mut |l| eprintln!("{l} ({:.1} s)", t0.elapsed().as_secs_f64()),
+        );
+        return ExitCode::from(code as u8);
     }
-    let res = parse_args(&argv[1..]).and_then(|a| run(&cmd, &a));
+    let res = parse_args(&argv[1..]).and_then(|a| {
+        check_options(&cmd, &a)?;
+        run(&cmd, &a)
+    });
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(Fail::Check(m)) => {
             eprintln!("u26: {m}");
             ExitCode::from(1)
+        }
+        Err(Fail::Unsupported(m)) => {
+            eprintln!("u26: {m}");
+            ExitCode::from(3)
         }
         Err(Fail::Usage(m)) => {
             eprintln!("u26: {m}");

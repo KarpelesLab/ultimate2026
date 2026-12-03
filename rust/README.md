@@ -26,7 +26,8 @@ which purecrypto lacks.
 | `src/hs.rs` | §7.2–§7.3: U26-HS state, step-wise initiator and responder, transport with deterministic rekeying |
 | `src/bundle.rs`, `protect.rs` | §8 |
 | `src/wasm.rs` | wasm-bindgen API (feature `wasm`) |
-| `src/main.rs`, `src/cli/` | the `u26` binary: docs/cli.md, plus `u26 vectors` and `u26 components` |
+| `src/main.rs` | the `u26` binary: docs/cli.md, plus `u26 vectors` and `u26 components` |
+| `src/vectors/` | the official vector checker. It is shared by `u26 vectors` and the wasm build (`run_vectors`), so the JS CLI prints identical output. |
 | `wasm/build.sh`, `wasm/smoke.cjs` | wasm packaging and a Node smoke test |
 | `examples/` | interop diagnostics used for COMPAT.md (`diag_kem`, `diag_vectors`, `emit_components`, `emit_keys`) |
 
@@ -100,12 +101,16 @@ It implements [docs/cli.md](../docs/cli.md) (impl name `rust`):
 - `protect`, `unprotect`
 - `hs-initiate`, `hs-respond` (stdio framing, JSON report)
 
-Exit codes are 0, 1 (a cryptographic check failed) and 2 (usage or malformed input). An operation that needs an
-unsupported component prints `u26: unsupported component 0x0208 (OV-V-pkc-skc): …` and exits 2 (SPEC_ISSUES.md
-#3). This currently applies to `keygen sig`, `sign`, `verify`, `signcrypt`, `decrypt-verify`, both `bundle-*`
+Exit codes are 0, 1 (a cryptographic check failed), 2 (usage or malformed input) and 3 (unsupported component,
+which the interop harness counts as a skip). An operation that needs an unsupported component prints
+`u26: unsupported component 0x0208 (OV-V-pkc-skc): …` and exits 3. Unknown options exit 2. This currently applies to `keygen sig`, `sign`, `verify`, `signcrypt`, `decrypt-verify`, both `bundle-*`
 commands and both `hs-*` commands.
 
 ## WebAssembly
+
+The JavaScript package built on this lives in `../js/` (npm `ultimate2026`). See `js/README.md` for loading it
+in browsers.
+
 
 ```sh
 cargo build --target wasm32-unknown-unknown --features wasm --release   # succeeds (lib + bin)

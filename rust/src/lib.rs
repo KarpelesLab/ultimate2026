@@ -20,6 +20,7 @@ pub mod protect;
 pub mod rng;
 pub mod sig;
 pub mod sym;
+pub mod vectors;
 
 #[cfg(feature = "wasm")]
 pub mod wasm;

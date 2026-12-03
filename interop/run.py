@@ -11,6 +11,7 @@ Implementations are found at:
     python  python/.venv/bin/python -m u26.cli      (PYTHONPATH=python)
     go      go/bin/u26                              (go build -o bin/u26 ./cmd/u26, run from go/)
     rust    rust/target/release/u26                 (cargo build --release, run from rust/)
+    wasm    node js/bin/u26.mjs                     (npm run build, run from js/)
 Override any of them with U26_<NAME>_CMD="command words".
 """
 
@@ -36,6 +37,7 @@ DEFAULT_CMDS = {
     "python": [str(ROOT / "python/.venv/bin/python"), "-m", "u26.cli"],
     "go": [str(ROOT / "go/bin/u26")],
     "rust": [str(ROOT / "rust/target/release/u26")],
+    "wasm": ["node", str(ROOT / "js/bin/u26.mjs")],
 }
 
 
@@ -45,6 +47,8 @@ def impl_cmd(name: str) -> list[str]:
 
 
 def available(name: str) -> bool:
+    if name == "wasm" and not os.environ.get("U26_WASM_CMD"):
+        return (ROOT / "js/dist/ultimate2026_bg.wasm").exists() and shutil.which("node") is not None
     cmd = impl_cmd(name)
     return Path(cmd[0]).exists() or shutil.which(cmd[0]) is not None
 

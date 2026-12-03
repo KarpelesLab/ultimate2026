@@ -14,8 +14,22 @@ use crate::hs::{Initiator, Responder, Transport};
 use crate::keys::{PrivateKey, PublicKey, fpr, generate};
 use crate::{Error, enc, kem, nike, protect, sig};
 
+/// Errors cross into JS as `Error`s whose message starts with a class tag:
+/// `[unsupported]`, `[crypto]`, `[component]`, `[decode]` or `[param]`
+/// (the JS wrapper turns it into `U26Error.code`).
 fn je(e: Error) -> JsError {
-    JsError::new(&e.to_string())
+    let tag = match &e {
+        Error::Unsupported(_) => "unsupported",
+        Error::Crypto(_) => "crypto",
+        Error::Component { .. } => "component",
+        Error::Decode(_) => "decode",
+        Error::Param(_) => "param",
+    };
+    JsError::new(&format!("[{tag}] {e}"))
+}
+
+fn param(msg: &str) -> JsError {
+    JsError::new(&format!("[param] {msg}"))
 }
 
 fn sk(b: &[u8]) -> Result<PrivateKey, JsError> {
@@ -59,7 +73,7 @@ pub fn keygen(kind: &str) -> Result<Vec<u8>, JsError> {
         "kem" => PROFILE_KEM_MAX,
         "nike" => PROFILE_NIKE_MAX,
         "kem-eph" => PROFILE_KEM_EPH,
-        _ => return Err(JsError::new("kind must be sig, kem, nike or kem-eph")),
+        _ => return Err(param("kind must be sig, kem, nike or kem-eph")),
     };
     Ok(generate(p).map_err(je)?.encode())
 }
@@ -164,11 +178,118 @@ pub fn decrypt_verify(private_key: &[u8], sender_public: &[u8], data: &[u8], aad
     enc::decrypt_verify(&sk(private_key)?, data, &pk(sender_public)?, aad).map_err(je)
 }
 
-/// U26-NIKE shared secret (64 bytes).
+/// U26-NIKE shared secret (64 bytes). `validate_peer = false` skips the peer
+/// key validation (only when the caller already validated it, e.g. with
+/// `key_info`): CSIDH validation is the expensive part.
 #[wasm_bindgen]
-pub fn nike_agree(private_key: &[u8], peer_public: &[u8]) -> Result<Vec<u8>, JsError> {
+pub fn nike_agree(private_key: &[u8], peer_public: &[u8], validate_peer: bool) -> Result<Vec<u8>, JsError> {
     let peer = PublicKey::decode_unvalidated(peer_public, None).map_err(je)?;
-    nike::agree(&sk(private_key)?, &peer).map_err(je)
+    Ok(nike::agree_parts(&sk(private_key)?, &peer, validate_peer).map_err(je)?.0)
+}
+
+/// Display key id `hex(SHA3-256(fpr(object))[0:16])` (for humans only).
+#[wasm_bindgen]
+pub fn display_id(object: &[u8]) -> String {
+    crate::keys::display_id(object)
+}
+
+/// Decodes (and, for public keys, fully validates) a key object. Returns JSON
+/// `{"object": "public"|"private", "kind": "sig"|"kem"|"nike", "profile": n, "profileName": "..."}`.
+#[wasm_bindgen]
+pub fn key_info(object: &[u8]) -> Result<String, JsError> {
+    let t = object.get(5).copied().ok_or_else(|| je(Error::Decode("truncated".into())))?;
+    let (what, profile, kind) = if matches!(t, 0x02 | 0x04 | 0x0A) {
+        let k = sk(object)?;
+        ("private", k.profile(), k.kind())
+    } else {
+        let k = pk(object)?;
+        ("public", k.profile, k.kind())
+    };
+    Ok(format!(
+        "{{\"object\":\"{what}\",\"kind\":\"{}\",\"profile\":{profile},\"profileName\":\"{}\"}}",
+        kind.as_str(),
+        components::profile_name(profile)
+    ))
+}
+
+/// A decoded key bundle.
+#[wasm_bindgen]
+pub struct BundleInfo {
+    b: Bundle,
+}
+
+#[wasm_bindgen]
+impl BundleInfo {
+    #[wasm_bindgen(getter, js_name = userId)]
+    pub fn user_id(&self) -> String {
+        self.b.user_id.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn created(&self) -> f64 {
+        self.b.created as f64
+    }
+    #[wasm_bindgen(getter)]
+    pub fn expires(&self) -> f64 {
+        self.b.expires as f64
+    }
+    #[wasm_bindgen(getter)]
+    pub fn fingerprint(&self) -> Vec<u8> {
+        self.b.fingerprint().to_vec()
+    }
+    #[wasm_bindgen(getter, js_name = sigPublicKey)]
+    pub fn sig_public_key(&self) -> Vec<u8> {
+        self.b.sig_pk.encode()
+    }
+    #[wasm_bindgen(getter, js_name = kemPublicKey)]
+    pub fn kem_public_key(&self) -> Vec<u8> {
+        self.b.kem_pk.encode()
+    }
+    #[wasm_bindgen(getter, js_name = nikePublicKey)]
+    pub fn nike_public_key(&self) -> Vec<u8> {
+        self.b.nike_pk.encode()
+    }
+}
+
+/// Decodes a bundle. With `now` it is fully validated (SPEC §8.1); without, only
+/// its structure is checked (the result must not be trusted).
+#[wasm_bindgen]
+pub fn bundle_decode(bundle: &[u8], now: Option<f64>) -> Result<BundleInfo, JsError> {
+    let b = match now {
+        Some(t) => Bundle::decode(bundle, t as u64),
+        None => Bundle::decode_unvalidated(bundle),
+    }
+    .map_err(je)?;
+    Ok(BundleInfo { b })
+}
+
+// ------------------------------------------------------------------ official vectors
+
+#[wasm_bindgen]
+extern "C" {
+    /// `{ read(path: string): Uint8Array }`: vector files relative to the vectors directory.
+    pub type VectorFiles;
+    #[wasm_bindgen(method)]
+    fn read(this: &VectorFiles, path: &str) -> Vec<u8>;
+    /// `{ line(s: string): void, log(s: string): void }`.
+    pub type VectorSink;
+    #[wasm_bindgen(method)]
+    fn line(this: &VectorSink, s: &str);
+    #[wasm_bindgen(method)]
+    fn log(this: &VectorSink, s: &str);
+}
+
+struct JsFiles<'a>(&'a VectorFiles);
+impl crate::vectors::Files for JsFiles<'_> {
+    fn read(&self, rel: &str) -> Vec<u8> {
+        self.0.read(rel)
+    }
+}
+
+/// Runs the official vector checker (same code and output as `u26 vectors`).
+/// Returns the exit code.
+#[wasm_bindgen]
+pub fn run_vectors(files: &VectorFiles, sink: &VectorSink, parts: Option<String>) -> i32 {
+    crate::vectors::run(&JsFiles(files), parts.as_deref(), &mut |l| sink.line(l), &mut |l| sink.log(l))
 }
 
 #[wasm_bindgen]
@@ -206,14 +327,14 @@ pub fn unprotect_key(blob: &[u8], passphrase: &[u8], test_mode: bool) -> Result<
 // ------------------------------------------------------------------ handshake
 
 fn tr_open(t: &mut Option<Transport>, rec: &[u8], last_final: &mut bool) -> Result<Vec<u8>, JsError> {
-    let t = t.as_mut().ok_or_else(|| JsError::new("handshake not finished"))?;
+    let t = t.as_mut().ok_or_else(|| param("handshake not finished"))?;
     let (p, f) = t.open(rec).map_err(je)?;
     *last_final = f;
     Ok(p)
 }
 
 fn tr_seal(t: &mut Option<Transport>, payload: &[u8], fin: bool) -> Result<Vec<u8>, JsError> {
-    t.as_mut().ok_or_else(|| JsError::new("handshake not finished"))?.seal(payload, fin).map_err(je)
+    t.as_mut().ok_or_else(|| param("handshake not finished"))?.seal(payload, fin).map_err(je)
 }
 
 /// U26-HS initiator, step by step: `writeMsg1`, `readMsg2`, `writeMsg3`, then
@@ -320,7 +441,7 @@ impl HsResponder {
     }
     #[wasm_bindgen(js_name = readMsg1)]
     pub fn read_msg1(&mut self, msg: &[u8]) -> Result<(), JsError> {
-        let (b, s, k, n, pro, now) = self.own.take().ok_or_else(|| JsError::new("msg1 already read"))?;
+        let (b, s, k, n, pro, now) = self.own.take().ok_or_else(|| param("msg1 already read"))?;
         let mut r = Responder::new(b, s, k, n, &pro, std::mem::take(&mut self.cache), now, None).map_err(je)?;
         r.read_msg1(msg).map_err(je)?;
         self.inner = Some(r);
@@ -328,12 +449,12 @@ impl HsResponder {
     }
     #[wasm_bindgen(js_name = writeMsg2)]
     pub fn write_msg2(&mut self) -> Result<Vec<u8>, JsError> {
-        self.inner.as_mut().ok_or_else(|| JsError::new("msg1 not read"))?.write_msg2().map_err(je)
+        self.inner.as_mut().ok_or_else(|| param("msg1 not read"))?.write_msg2().map_err(je)
     }
     /// Reads msg3; returns the initiator's user id.
     #[wasm_bindgen(js_name = readMsg3)]
     pub fn read_msg3(&mut self, msg: &[u8]) -> Result<String, JsError> {
-        let r = self.inner.as_mut().ok_or_else(|| JsError::new("msg1 not read"))?;
+        let r = self.inner.as_mut().ok_or_else(|| param("msg1 not read"))?;
         let peer = r.read_msg3(msg).map_err(je)?;
         self.transport = Some(r.transport());
         self.peer_user_id = peer.user_id.clone();

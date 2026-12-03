@@ -1,0 +1,2 @@
+Schibsted Grotesk, Newsreader and IBM Plex Mono are licensed under the SIL Open Font License 1.1
+(https://openfontlicense.org). Latin subsets, self-hosted so the site makes no third-party requests.

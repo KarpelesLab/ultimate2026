@@ -228,7 +228,7 @@ pub mod portable32 {
             let mut one = [0u32; N];
             one[0] = 1;
             let x = self.mul(a, &Fp(one));
-            let mut out = Vec::with_capacity(4 * N);
+            let mut out = Vec::with_capacity(super::BYTES);
             for l in x.0.iter().rev() {
                 out.extend_from_slice(&l.to_be_bytes());
             }

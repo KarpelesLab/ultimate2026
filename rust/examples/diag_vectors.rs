@@ -2,9 +2,7 @@
 //! supplied externally (e.g. computed with liboqs by the Python reference),
 //! so that everything except the KEM components is checked byte for byte.
 //! Usage: diag_vectors <vectors-dir> <overrides.json>
-#[allow(dead_code)]
-#[path = "../src/cli/json.rs"]
-mod json;
+use ultimate2026::vectors::json;
 use ultimate2026::encoding::{hex, unhex};
 use ultimate2026::hs::{self, HsState};
 use ultimate2026::keys::PrivateKey;

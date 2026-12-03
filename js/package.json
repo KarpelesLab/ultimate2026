@@ -1,0 +1,23 @@
+{
+  "name": "ultimate2026",
+  "version": "0.2.0",
+  "description": "ultimate2026 (U26) composite public-key schemes in WebAssembly (Rust + purecrypto)",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./worker": { "types": "./src/worker-client.d.ts", "default": "./src/worker-client.js" },
+    "./worker.js": "./src/worker.js",
+    "./dist/*": "./dist/*"
+  },
+  "types": "./src/index.d.ts",
+  "bin": { "u26": "./bin/u26.mjs" },
+  "files": ["src", "dist", "bin", "README.md"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "vectors": "node bin/u26.mjs vectors ../vectors"
+  }
+}

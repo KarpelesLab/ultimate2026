@@ -25,11 +25,12 @@ signatures are valid and interoperable. Read strictly, though, the SPEC forbids 
 RFC 6979 and flag it in `COMPAT.md`. Suggest saying "random, hedged or deterministic (RFC 6979)". A verifier cannot
 tell the difference, and §1 principle 7 is already met for ECDSA by `R` being mixed into every `input_i`.
 
-## 3. docs/cli.md: no exit code for "this implementation lacks a component"
+## 3. docs/cli.md: no exit code for "this implementation lacks a component" (resolved: exit 3)
 
 The contract knows 0, 1 (a check failed) and 2 (usage or malformed input). An implementation that cannot run a
 component, here the five signature schemes missing from purecrypto, is in neither case 1 nor case 2.
-**Chosen:** exit 2, with `u26: unsupported component 0x0208 (OV-V-pkc-skc): not available in purecrypto` on
+**Resolved:** docs/cli.md now reserves exit 3, which the harness counts as a skip, and `u26` uses it. Before
+that it exited 2, with `u26: unsupported component 0x0208 (OV-V-pkc-skc): not available in purecrypto` on
 stderr. The interop harness should treat this as "not run" rather than as "rejected". Suggest reserving exit 3 for
 it.
 

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ultimate2026: every lock on the door</title>
+  <meta name="description" content="U26 combines 46 public-key algorithms into one signature, encryption and key-agreement scheme that stays secure as long as any one of them survives. Specification, implementations and in-browser tools.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='0' y='5' width='16' height='6' fill='%23B08D2E'/><rect x='0' y='5' width='14' height='6' fill='%235E6E7E'/><rect x='0' y='5' width='9' height='6' fill='%232A8C9A'/></svg>">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#tools">Skip to the tools</a>
+  <header class="site">
+    <a class="wordmark" href="#top">ultimate2026</a>
+    <nav aria-label="Site">
+      <a href="#how">How it holds</a>
+      <a href="#components">Components</a>
+      <a href="#tools">Tools</a>
+      <a href="https://github.com/KarpelesLab/ultimate2026/blob/master/SPEC.md">Specification</a>
+      <a href="https://github.com/KarpelesLab/ultimate2026">Source</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <h1>Every lock on the door.</h1>
+      <p class="lede">Nobody knows which public-key algorithm will survive the next decade, so U26 uses all of them.
+        Forty-six algorithms, classical and post-quantum, are combined into one signature, encryption and key-agreement
+        scheme that stays secure as long as <em>any one</em> of them holds.</p>
+
+      <figure class="ribbon-figure" id="ribbon-figure">
+        <div class="ribbon-switch" role="tablist" aria-label="Object shown to scale">
+          <button role="tab" data-object="sig-pk" aria-selected="true">Signing public key</button>
+          <button role="tab" data-object="sig" aria-selected="false">Signature</button>
+          <button role="tab" data-object="kem-pk" aria-selected="false">Encryption public key</button>
+          <button role="tab" data-object="kem-ct" aria-selected="false">Per-recipient overhead</button>
+          <button role="tab" data-object="nike-pk" aria-selected="false">Key-agreement public key</button>
+        </div>
+        <div class="ribbon" id="ribbon" aria-describedby="ribbon-caption"></div>
+        <div class="ribbon-readout" id="ribbon-readout" aria-live="polite"></div>
+        <figcaption id="ribbon-caption"></figcaption>
+        <ul class="legend" id="legend" aria-label="Hardness assumptions"></ul>
+      </figure>
+    </section>
+
+    <section id="how" class="prose">
+      <h2>How it holds</h2>
+      <p>Each scheme combines its parts so that breaking it means breaking every part. Grey assumptions in the ribbon
+        all fall to a large quantum computer; they stay because quantum computers do not exist yet, and some of the
+        new schemes may not survive their first decade.</p>
+      <dl class="schemes">
+        <div>
+          <dt>Signatures</dt>
+          <dd>Twenty-three signatures over the same message. A signature is valid only when every one of them verifies,
+            so a forger has to break all twenty-three.</dd>
+        </div>
+        <div>
+          <dt>Encryption</dt>
+          <dd>Fifteen key-encapsulation mechanisms each produce a secret, and all fifteen go through one key derivation.
+            The message key stays secret while any one of them does.</dd>
+        </div>
+        <div>
+          <dt>Key agreement</dt>
+          <dd>Seven Diffie–Hellman groups and CSIDH, the only post-quantum algorithm that can agree a key without a
+            round trip, plus a handshake that layers ephemeral keys, static keys and both parties' signatures.</dd>
+        </div>
+      </dl>
+      <p>The symmetric parts get the same treatment: hashes run SHA-2, SHA-3 and BLAKE3 side by side, payloads are
+        encrypted with AES, Camellia and XChaCha20 at once, and every tag is three MACs.</p>
+      <p class="warning">This is a draft. The specification has not been reviewed, and none of the implementations
+        is constant time. Use it to explore, not to protect anything that matters.</p>
+    </section>
+
+    <section id="components">
+      <h2>Components</h2>
+      <p class="prose-narrow">Sizes are exact, in bytes, as they appear inside U26 objects.</p>
+      <div class="tables">
+        <div class="table-wrap"><table id="t-sig"><caption>Signatures</caption></table></div>
+        <div class="table-wrap"><table id="t-kem"><caption>Key encapsulation</caption></table></div>
+        <div class="table-wrap"><table id="t-nike"><caption>Key agreement</caption></table></div>
+      </div>
+    </section>
+
+    <section id="tools">
+      <h2>Tools</h2>
+      <p class="prose-narrow">Everything runs in this tab on a WebAssembly build of the Rust implementation. Keys and
+        messages never leave your browser.</p>
+      <div id="tools-root" class="tools">
+        <p class="tools-loading">Loading the WebAssembly build…</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <p>ultimate2026 is an open specification with Python, Go and Rust implementations that share one set of official
+      test vectors. <a href="https://github.com/KarpelesLab/ultimate2026">Read the source on GitHub.</a></p>
+  </footer>
+</body>
+</html>

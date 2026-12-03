@@ -310,19 +310,35 @@ function certSource(id, label) {
     },
   };
 }
+function describeKey(pk) {
+  if (!pk) return null;
+  const parts = [pk.u26 ? `U26 ${KIND_LABEL[pk.u26.kind].toLowerCase()} key (${pk.u26.components} algorithms)` : pk.algorithm.name];
+  if (pk.u26) parts.push(`key ID ${pk.u26.displayId}`);
+  if (pk.rsaBits) parts.push(`${pk.rsaBits} bits`);
+  if (pk.curve) parts.push(pk.curve);
+  parts.push(bytes(pk.keyBytes));
+  return parts.join(", ");
+}
+function showValue(v) {
+  if (v == null) return "";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") return Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => `${k}: ${x}`).join(", ");
+  return String(v);
+}
 function fieldsTable(info) {
   const rows = [];
-  const add = (k, v) => v != null && v !== "" && rows.push(h("tr", {}, h("th", {}, k), h("td", {}, typeof v === "string" ? v : JSON.stringify(v))));
-  add("Type", info.kind);
+  const add = (k, v) => v != null && v !== "" && rows.push(h("tr", {}, h("th", {}, k), h("td", {}, v)));
+  add("Type", { certificate: "Certificate", csr: "Certificate request", crl: "Revocation list" }[info.kind] || info.kind);
   add("Subject", info.subject);
   add("Issuer", info.issuer);
-  if (info.validity) add("Valid", `${info.validity.notBefore} to ${info.validity.notAfter}`);
-  if (info.publicKey) add("Public key", [info.publicKey.name, info.publicKey.profileName, info.publicKey.displayId, info.publicKey.size && bytes(info.publicKey.size)].filter(Boolean).join(", "));
-  add("Signature algorithm", info.signatureAlgorithm && (info.signatureAlgorithm.name || info.signatureAlgorithm.oid));
+  if (info.validity) add("Valid", showValue(info.validity));
+  add("Public key", describeKey(info.publicKey));
+  for (const a of info.attributes || []) add(a.name, a.publicKey ? describeKey(a.publicKey) : a.oid);
+  add("Signature algorithm", info.signatureAlgorithm && info.signatureAlgorithm.name);
   add("Serial", info.serial);
-  for (const e of info.extensions || []) add(`${e.name}${e.critical ? " (critical)" : ""}`, e.value);
-  if (info.fingerprints) add("SHA-256", info.fingerprints.sha256);
-  add("Size", info.size && bytes(info.size));
+  for (const e of info.extensions || []) add(`${e.name}${e.critical ? " (critical)" : ""}`, showValue(e.value));
+  if (info.sizes) add("Size", `${bytes(info.sizes.total)} (signature ${bytes(info.sizes.signature)})`);
+  if (info.fingerprints) add("SHA-256", h("code", { class: "mono" }, info.fingerprints.sha256));
   return h("table", {}, h("tbody", {}, rows));
 }
 function subjectInput(id) {

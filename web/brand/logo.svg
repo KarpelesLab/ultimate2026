@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 -48 780 348" role="img" aria-label="ALL THE ALGORITHMS: a figure raising a ring of keys">
+  <g transform="translate(146.1 35.5) rotate(-62.0)">
+    <circle cx="13" cy="0" r="10" fill="#7A8794"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#7A8794"/>
+    <rect x="50" y="3" width="5" height="7" fill="#7A8794"/><rect x="58" y="3" width="5" height="10" fill="#7A8794"/>
+  </g>
+  <g transform="translate(153.1 40.7) rotate(-45.3)">
+    <circle cx="13" cy="0" r="10" fill="#A3AEB8"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#A3AEB8"/>
+    <rect x="50" y="3" width="5" height="7" fill="#A3AEB8"/><rect x="58" y="3" width="5" height="10" fill="#A3AEB8"/>
+  </g>
+  <g transform="translate(158.3 47.6) rotate(-28.7)">
+    <circle cx="13" cy="0" r="10" fill="#5E6E7E"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#5E6E7E"/>
+    <rect x="50" y="3" width="5" height="7" fill="#5E6E7E"/><rect x="58" y="3" width="5" height="10" fill="#5E6E7E"/>
+  </g>
+  <g transform="translate(161.3 55.8) rotate(-12.0)">
+    <circle cx="13" cy="0" r="10" fill="#8C99A6"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#8C99A6"/>
+    <rect x="50" y="3" width="5" height="7" fill="#8C99A6"/><rect x="58" y="3" width="5" height="10" fill="#8C99A6"/>
+  </g>
+  <g transform="translate(161.9 64.4) rotate(4.7)">
+    <circle cx="13" cy="0" r="10" fill="#2A8C9A"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#2A8C9A"/>
+    <rect x="50" y="3" width="5" height="7" fill="#2A8C9A"/><rect x="58" y="3" width="5" height="10" fill="#2A8C9A"/>
+  </g>
+  <g transform="translate(159.9 72.9) rotate(21.3)">
+    <circle cx="13" cy="0" r="10" fill="#2E7D5B"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#2E7D5B"/>
+    <rect x="50" y="3" width="5" height="7" fill="#2E7D5B"/><rect x="58" y="3" width="5" height="10" fill="#2E7D5B"/>
+  </g>
+  <g transform="translate(155.6 80.5) rotate(38.0)">
+    <circle cx="13" cy="0" r="10" fill="#8FA33A"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#8FA33A"/>
+    <rect x="50" y="3" width="5" height="7" fill="#8FA33A"/><rect x="58" y="3" width="5" height="10" fill="#8FA33A"/>
+  </g>
+  <g transform="translate(149.3 86.5) rotate(54.7)">
+    <circle cx="13" cy="0" r="10" fill="#8A5AA0"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#8A5AA0"/>
+    <rect x="50" y="3" width="5" height="7" fill="#8A5AA0"/><rect x="58" y="3" width="5" height="10" fill="#8A5AA0"/>
+  </g>
+  <g transform="translate(141.6 90.4) rotate(71.3)">
+    <circle cx="13" cy="0" r="10" fill="#B84A62"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#B84A62"/>
+    <rect x="50" y="3" width="5" height="7" fill="#B84A62"/><rect x="58" y="3" width="5" height="10" fill="#B84A62"/>
+  </g>
+  <g transform="translate(133.0 92.0) rotate(88.0)">
+    <circle cx="13" cy="0" r="10" fill="#3F57B5"/><circle cx="13" cy="0" r="3.6" fill="#F3F5F2"/>
+    <rect x="21" y="-3.2" width="42" height="6.4" rx="1.5" fill="#3F57B5"/>
+    <rect x="50" y="3" width="5" height="7" fill="#3F57B5"/><rect x="58" y="3" width="5" height="10" fill="#3F57B5"/>
+  </g>
+  <circle cx="132" cy="62" r="30" fill="none" stroke="#B08D2E" stroke-width="5"/><circle cx="131" cy="96" r="9.5" fill="#1B2430"/>
+  <path d="M78 214 L62 286 M96 214 L112 286" stroke="#1B2430" stroke-width="13" stroke-linecap="round" fill="none"/>
+  <path d="M64 150 Q87 136 110 150 L106 220 Q87 228 68 220 Z" fill="#1B2430"/>
+  <path d="M68 156 L48 190 L70 206" stroke="#1B2430" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M104 154 L124 116 L130 98" stroke="#1B2430" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <circle cx="86" cy="118" r="22" fill="#1B2430"/>
+  <ellipse cx="96" cy="124" rx="6" ry="7.5" fill="#F3F5F2"/>
+  <circle cx="92" cy="110" r="2.6" fill="#F3F5F2"/><circle cx="102" cy="111" r="2.6" fill="#F3F5F2"/>
+  <g fill="#1B2430" font-family="Schibsted Grotesk, Arial Black, sans-serif" font-weight="800">
+    <text x="270" y="150" font-size="64" letter-spacing="-2">ALL THE</text>
+    <text x="270" y="222" font-size="64" letter-spacing="-2">ALGORITHMS</text>
+  </g>
+</svg>

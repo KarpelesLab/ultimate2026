@@ -1,3 +1,5 @@
+<p align="center"><img src="web/brand/logo.svg" alt="ALL THE ALGORITHMS: a figure raising a key ring, one key per algorithm family" width="560"></p>
+
 # ultimate2026
 
 ultimate2026 (U26) is a public-key scheme family with one rule: **as long as any one of the algorithms used remains
@@ -30,7 +32,11 @@ public-key primitive of 2026 into composite schemes. It also combines its hashes
 | [SPEC.md](SPEC.md) | The specification (draft 0.2) |
 | [python/](python/) | Reference implementation |
 | [go/](go/) | Second, independent implementation |
-| [vectors/](vectors/) | Official test vectors. Both implementations must pass them. |
+| [rust/](rust/) | Rust implementation on purecrypto, also compiled to WebAssembly |
+| [vectors/](vectors/) | Official test vectors. Every implementation must pass them. |
+| `web/` | The website, deployed to https://karpeleslab.github.io/ultimate2026/ |
+| `js/` | WebAssembly build of the Rust implementation for browsers and Node |
+| `interop/` | Cross-implementation tests driven through the common `u26` CLI (`docs/cli.md`) |
 | `scripts/build-deps.sh` | Builds the pinned native libraries: liboqs 0.17.0-rc1 and libntruprime |
 
 Status: draft, not peer reviewed. Neither implementation is constant time, so do not use them to protect real data yet.

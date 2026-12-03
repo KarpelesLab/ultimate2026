@@ -54,7 +54,8 @@ header.site {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.75rem 2rem;
   padding: 1.25rem var(--gutter);
 }
-.wordmark { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; text-decoration: none; }
+.wordmark { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; text-decoration: none; display: inline-flex; align-items: flex-end; gap: 0.45rem; }
+.wordmark img { display: block; }
 nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.4rem; font-size: 0.95rem; }
 nav a { text-decoration: none; color: var(--muted); }
 nav a:hover { color: var(--ink); }
@@ -63,6 +64,10 @@ main > section { padding: 0 var(--gutter); margin: 0 0 6rem; }
 
 /* ---------- hero ---------- */
 .hero { padding-top: clamp(3rem, 9vw, 7rem) !important; }
+.hero-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; }
+.hero-head h1 { margin: 0; }
+.hero-mark { width: clamp(9rem, 20vw, 17rem); height: auto; flex: 0 0 auto; margin-right: clamp(0rem, 6vw, 6rem); }
+@media (max-width: 40rem) { .hero-mark { width: 6.5rem; } .hero-head { align-items: flex-start; } }
 h1 {
   font-size: clamp(3rem, 10.5vw, 9.5rem);
   font-weight: 800;

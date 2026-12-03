@@ -38,6 +38,7 @@ public-key primitive of 2026 into composite schemes. It also combines its hashes
 | `js/` | WebAssembly build of the Rust implementation for browsers and Node |
 | `docs/tls.md` | How TLS 1.3 would carry U26: key exchange group, KEM-based authentication, certificates |
 | `docs/x509.md` | X.509 and PEM profile: OIDs, certificates, CSRs, PEM labels |
+| `docs/ssh.md` | How SSH would use U26: key exchange with host authentication, user authentication, `authorized_keys` |
 | `interop/` | Cross-implementation tests driven through the common `u26` CLI (`docs/cli.md`) |
 | `scripts/build-deps.sh` | Builds the pinned native libraries: liboqs 0.17.0-rc1 and libntruprime |
 

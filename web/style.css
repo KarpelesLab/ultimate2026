@@ -72,7 +72,11 @@ h1 {
   max-width: 11ch;
 }
 .lede { max-width: var(--measure); font-size: clamp(1.15rem, 1.6vw, 1.35rem); margin: 0 0 1.25rem; }
-.aside { max-width: var(--measure); font-size: 1rem; color: var(--muted); margin: 0 0 3.5rem; }
+.aside { max-width: var(--measure); font-size: 1rem; color: var(--muted); margin: 0 0 1rem; }
+.quote { max-width: var(--measure); margin: 0 0 3.5rem; padding-left: 1.1rem; border-left: 3px solid var(--rule); }
+.quote blockquote { margin: 0; font-size: 1rem; font-style: italic; color: var(--ink); }
+.quote blockquote p { margin: 0 0 0.4rem; }
+.quote figcaption { padding: 0; font: 0.88rem/1.45 var(--sans); color: var(--muted); }
 
 .ribbon-figure { margin: 0; }
 .ribbon-switch { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }

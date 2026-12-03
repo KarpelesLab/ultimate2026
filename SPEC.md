@@ -765,7 +765,7 @@ Cost on a 2026 desktop core with the pinned native libraries, order of magnitude
 - **Availability:** under the AND rule, a bug in any component that rejects valid input breaks the scheme. Run every
   component's official known-answer tests (KATs) in CI.
 - **Side channels:** a leak in any component's private-key operation leaks that component's key. U26 survives this, but loses
-  that component's protection. Production implementations MUST use constant-time components. The reference
+  that component's protection. Production implementations MUST use constant-time components. The Python and Go
   implementations are **not** constant time.
 - **Parsing:** dozens of parsers mean dozens of places for memory-safety bugs. Reject non-canonical encodings early, and
   fuzz the parsers.

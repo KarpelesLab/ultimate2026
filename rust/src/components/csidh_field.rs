@@ -8,9 +8,9 @@
 //!   times slower than the native 32×32→64-bit multiply.
 //!
 //! Both keep every element fully reduced (`< p`), so `==` is field equality.
-//! Neither is constant time with respect to the CSIDH strategy (the callers
-//! are not), but the arithmetic itself has no data-dependent branches except
-//! the final conditional subtraction.
+//! Both are constant time: multiplication, addition and subtraction reduce
+//! through masks, and `cswap` swaps through a mask. Only `from_be` (public
+//! input) branches on its value.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::{Field, Fp};
@@ -60,7 +60,19 @@ pub mod native {
         }
         #[inline]
         pub fn is_zero(&self, a: &Fp) -> bool {
-            a.as_limbs().iter().all(|&l| l == 0)
+            a.as_limbs().iter().fold(0u64, |acc, &l| acc | l) == 0
+        }
+        /// Swaps `a` and `b` when `swap` is 1, in constant time.
+        pub fn cswap(&self, a: &mut Fp, b: &mut Fp, swap: u64) {
+            let mask = core::hint::black_box(0u64.wrapping_sub(swap & 1));
+            let (mut x, mut y) = (*a.as_limbs(), *b.as_limbs());
+            for i in 0..x.len() {
+                let t = (x[i] ^ y[i]) & mask;
+                x[i] ^= t;
+                y[i] ^= t;
+            }
+            *a = Fp::from_limbs(x);
+            *b = Fp::from_limbs(y);
         }
         /// Big-endian integer → Montgomery form; `None` if `≥ p`.
         pub fn from_be(&self, b: &[u8]) -> Option<Fp> {
@@ -185,10 +197,21 @@ pub mod portable32 {
             }
             let mut r = [0u32; N];
             r.copy_from_slice(&t[..N]);
-            if t[N] != 0 || geq(&r, p) {
-                sub_in_place(&mut r, p);
-            }
+            self.reduce_once(&mut r, t[N]);
             Fp(r)
+        }
+
+        /// Subtracts `p` from `r` (with overflow limb `carry`) when the value is
+        /// `≥ p`, without a data-dependent branch.
+        fn reduce_once(&self, r: &mut [u32; N], carry: u32) {
+            let mut d = *r;
+            let borrow = sub_in_place(&mut d, &self.p);
+            // Keep `r − p` when the value overflowed or did not borrow.
+            let keep_d = (carry | (borrow ^ 1)) & 1;
+            let mask = core::hint::black_box(0u32.wrapping_sub(keep_d));
+            for i in 0..N {
+                r[i] ^= (r[i] ^ d[i]) & mask;
+            }
         }
         pub fn sqr(&self, a: &Fp) -> Fp {
             self.mul(a, a)
@@ -196,16 +219,19 @@ pub mod portable32 {
         pub fn add(&self, a: &Fp, b: &Fp) -> Fp {
             let mut r = a.0;
             let c = add_in_place(&mut r, &b.0);
-            if c != 0 || geq(&r, &self.p) {
-                sub_in_place(&mut r, &self.p);
-            }
+            self.reduce_once(&mut r, c);
             Fp(r)
         }
         pub fn sub(&self, a: &Fp, b: &Fp) -> Fp {
             let mut r = a.0;
-            if sub_in_place(&mut r, &b.0) != 0 {
-                add_in_place(&mut r, &self.p);
+            let borrow = sub_in_place(&mut r, &b.0);
+            // Add `p` back when the difference wrapped, through a mask.
+            let mask = core::hint::black_box(0u32.wrapping_sub(borrow & 1));
+            let mut pm = self.p;
+            for l in pm.iter_mut() {
+                *l &= mask;
             }
+            add_in_place(&mut r, &pm);
             Fp(r)
         }
         pub fn zero(&self) -> Fp {
@@ -215,7 +241,16 @@ pub mod portable32 {
             self.one
         }
         pub fn is_zero(&self, a: &Fp) -> bool {
-            a.0.iter().all(|&l| l == 0)
+            a.0.iter().fold(0u32, |acc, &l| acc | l) == 0
+        }
+        /// Swaps `a` and `b` when `swap` is 1, in constant time.
+        pub fn cswap(&self, a: &mut Fp, b: &mut Fp, swap: u64) {
+            let mask = core::hint::black_box(0u32.wrapping_sub((swap & 1) as u32));
+            for i in 0..N {
+                let t = (a.0[i] ^ b.0[i]) & mask;
+                a.0[i] ^= t;
+                b.0[i] ^= t;
+            }
         }
         pub fn from_be(&self, b: &[u8]) -> Option<Fp> {
             let x = from_be_raw(b);
@@ -270,5 +305,25 @@ mod tests {
         }
         assert_eq!(fa.to_be(&fa.one()), fb.to_be(&fb.one()));
         assert!(fb.from_be(&p).is_none());
+
+        // Wrap-around edges of the masked reductions: 0 − 1 = p − 1, (p − 1) + 1 = 0.
+        let (za, zb) = (fa.zero(), fb.zero());
+        let (oa, ob) = (fa.one(), fb.one());
+        let (ma, mb) = (fa.sub(&za, &oa), fb.sub(&zb, &ob));
+        assert_eq!(fa.to_be(&ma), fb.to_be(&mb));
+        assert!(fa.is_zero(&fa.add(&ma, &oa)) && fb.is_zero(&fb.add(&mb, &ob)));
+        assert_eq!(fa.to_be(&fa.mul(&ma, &ma)), fb.to_be(&fb.mul(&mb, &mb)));
+
+        // cswap: 0 keeps, 1 swaps.
+        let (x, y) = (rnd(), rnd());
+        for (f, swap) in [(0u64, false), (1u64, true)] {
+            let (mut xa, mut ya) = (fa.from_be(&x).unwrap(), fa.from_be(&y).unwrap());
+            let (mut xb, mut yb) = (fb.from_be(&x).unwrap(), fb.from_be(&y).unwrap());
+            fa.cswap(&mut xa, &mut ya, f);
+            fb.cswap(&mut xb, &mut yb, f);
+            let (ex, ey) = if swap { (&y, &x) } else { (&x, &y) };
+            assert_eq!((&fa.to_be(&xa), &fa.to_be(&ya)), (ex, ey));
+            assert_eq!((&fb.to_be(&xb), &fb.to_be(&yb)), (ex, ey));
+        }
     }
 }

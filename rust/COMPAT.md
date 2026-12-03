@@ -32,8 +32,8 @@ The module offers only CSIDH-512 (exponents in [−5, 5]) and CSIDH-1024 ([−2,
 key encoding and little-endian `A` encoding are those of the csidh-20261201 reference. SPEC §3.6 needs the SQALE
 4096-bit prime with all 417 primes at ±1, the 53-byte bit-packed key, big-endian `I2OSP(A, 512)`, and the
 Algorithm-3 supersingularity validation with 32 points. Making U26 switch would need a CSIDH-4096 (SQALE p4096,
-±1^417) parameter set with a raw exponent-vector action. purecrypto's action is constant time (dummy isogenies),
-which the u26 version is not.
+±1^417) parameter set with a raw exponent-vector action. Both actions are constant time: purecrypto's uses dummy
+isogenies, u26's the dummy-free two-point method (each ±1 prime needs exactly one isogeny).
 
 **Mismatch (implemented, but not wire compatible with the pin), 1 component:**
 

@@ -41,4 +41,6 @@ public-key primitive of 2026 into composite schemes. It also combines its hashes
 | `interop/` | Cross-implementation tests driven through the common `u26` CLI (`docs/cli.md`) |
 | `scripts/build-deps.sh` | Builds the pinned native libraries: liboqs 0.17.0-rc1 and libntruprime |
 
-Status: draft, not peer reviewed. Neither implementation is constant time, so do not use them to protect real data yet.
+Status: draft, not peer reviewed. The Python and Go implementations are not constant time. The Rust one is constant
+time in its private-key operations, except SQIsign signing and some key generation and key loading paths (see
+[rust/README.md](rust/README.md#constant-time)). Do not use any of them to protect real data yet.

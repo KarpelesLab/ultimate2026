@@ -116,7 +116,7 @@ function panelKeys() {
   const kind = h("select", { id: "kg-kind" },
     h("option", { value: "kem" }, "Encryption key (receive encrypted files)"),
     h("option", { value: "sig" }, "Signing key"),
-    h("option", { value: "nike" }, "Key-agreement key (slow: about a minute)"));
+    h("option", { value: "nike" }, "Key-agreement key (slow: a minute or two)"));
   const name = h("input", { type: "text", id: "kg-name", placeholder: "e.g. alice" });
   const st = h("p", { class: "status", role: "status" });
   const gen = h("button", { class: "primary", onclick: async () => {

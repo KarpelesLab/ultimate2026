@@ -158,15 +158,20 @@ Errors are thrown as JS `Error`s.
 
 | Operation | Native | wasm (Node 26) |
 |---|---|---|
-| CSIDH-4096 group action, 417 primes (keygen / NIKE) | ≈ 13–14 s | ≈ 50 s |
+| CSIDH-4096 group action, 417 primes (keygen / NIKE) | ≈ 23 s ¹ | ≈ 85 s ¹ |
 | CSIDH-4096 public-key validation | ≈ 0.9 s | ≈ 5 s |
 | KEM-MAX encaps / decaps | ≈ 0.4 s / 0.15 s | ≈ 2.5 s / 0.7 s |
 | `u26 vectors` (full) | ≈ 2 min | — |
 
+¹ Scaled from the product count: the constant-time action costs 1.7× the earlier variable-time one, which measured
+13–14 s natively and 50 s in wasm. Not yet re-measured on this machine.
+
 The KEM-MAX encapsulation cost is dominated by the ffdhe8192 subgroup check (y^q) and RSA.
 
 CSIDH uses classic Vélu isogenies with an optimal (DP) evaluation strategy. One 4096-bit Montgomery product costs
-about 3 µs natively and 18 µs in wasm. A full action costs about 4.8 M products, 85 % of them in the isogenies.
+about 3 µs natively and 18 µs in wasm. A full constant-time action costs about 8.2 M products: 2.3 M computing the
+isogenies, 4.1 M pushing the curve and twist points through them, and 1.8 M in ladders. The variable-time action it
+replaced needed 4.8 M, because it pushed one point and handled each sign in its own round.
 The next step for speed is √élu (Bernstein–De Feo–Leroux–Smith) for the large ℓ, which would give roughly a 3×
 speedup.
 
@@ -186,9 +191,12 @@ What is constant time comes from purecrypto.
   - TMAC, wrap-tag and key-confirmation comparisons use a constant-time 96-byte compare.
   - The RSA private exponent `d` is derived with `inv_mod_ct_boxed`.
   - Composite decapsulation always runs every component. Its only explicit errors are structural (public).
-- **Not constant time:**
-  - **CSIDH-4096** (u26 code): the evaluation strategy, the round count and the early exits depend on the secret
-    exponents.
+  - **CSIDH-4096** (u26 code, `src/components/csidh.rs`). Every prime gets exactly one isogeny, and only its direction
+    depends on the key. Each round samples a point on the curve and one on the twist, and a constant-time swap picks
+    the kernel generator (the dummy-free two-point method of Cervantes-Vázquez et al., 2019). The evaluation
+    strategy depends only on which primes remain, and the only branch on a point is "the kernel generator is at
+    infinity". That has probability 1/ℓ for either sign, so retries reveal only randomness. Both field backends
+    (purecrypto's `MontModulus` natively, the 32-bit one in wasm) reduce and swap through masks.
   - SQIsign key generation and signing: the quaternion layer is variable time in purecrypto, as in the reference.
   - Falcon key generation and key import.
   - RSA key generation, and the primality check on RSA key load.

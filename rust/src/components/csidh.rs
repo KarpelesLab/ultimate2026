@@ -8,8 +8,16 @@
 //! `(a : d) = (A + 2C : A − 2C)`. Isogenies use Vélu's formulas in the
 //! Costello–Hisil / Meyer–Reith form.
 //!
-//! **Not constant time**: the evaluation strategy, the number of rounds and the
-//! early exits depend on the secret exponents.
+//! **Constant time** with respect to the private key. Private keys are ±1
+//! exponents, so every prime gets exactly one isogeny and only its direction
+//! is secret. Each round samples one point on the curve and one on its twist,
+//! and a constant-time swap picks the kernel generator at each prime
+//! (dummy-free two-point method, Cervantes-Vázquez–Chenu–Chi-Domínguez–De Feo–
+//! Rodríguez-Henríquez–Smith, LATINCRYPT 2019). The evaluation strategy
+//! depends only on the set of primes, and the code never branches on whether
+//! a point is at infinity except for the kernel generator itself. That
+//! event (the sampled point has no `ℓ` part, probability `1/ℓ`) has the same
+//! distribution for either sign, so the retry rounds reveal only randomness.
 
 use std::sync::OnceLock;
 
@@ -256,6 +264,13 @@ impl Pt {
     }
 }
 
+/// Swaps `p` and `q` when `swap` is 1, in constant time.
+fn cswap_pt(p: &mut Pt, q: &mut Pt, swap: u64) {
+    let f = &params().f;
+    f.cswap(&mut p.x, &mut q.x, swap);
+    f.cswap(&mut p.z, &mut q.z, swap);
+}
+
 /// `(A24p : C24) = (A + 2C : 4C)`; any common scaling is allowed.
 #[derive(Clone, Copy)]
 struct Curve24 {
@@ -280,10 +295,11 @@ fn xadd(p: &Pt, q: &Pt, d: &Pt) -> Pt {
     Pt { x: mul(&d.z, &sqr(&add(&u, &v))), z: mul(&d.x, &sqr(&sub(&u, &v))) }
 }
 
-/// Montgomery ladder `[k]P`.
+/// Montgomery ladder `[k]P` for a public `k`. No branch on `P`: a point at
+/// infinity (`Z = 0`) stays at infinity.
 fn xmul(p: &Pt, k: &[u64], c: &Curve24) -> Pt {
     let nb = bits(k);
-    if nb == 0 || p.is_inf() {
+    if nb == 0 {
         return Pt { x: params().one, z: params().f.zero() };
     }
     let mut r0 = *p;
@@ -367,10 +383,8 @@ fn isogeny(e: &Ed, k: &Pt, ell: u64, pts: &mut [Pt]) -> Ed {
             accz[j] = mul(&accz[j], &sub(&t0, &t1));
         }
     }
+    // Points at infinity (Z = 0) stay there, so no branch is needed.
     for (j, p) in pts.iter_mut().enumerate() {
-        if p.is_inf() {
-            continue;
-        }
         p.x = mul(&p.x, &sqr(&accx[j]));
         p.z = mul(&p.z, &sqr(&accz[j]));
     }
@@ -379,57 +393,80 @@ fn isogeny(e: &Ed, k: &Pt, ell: u64, pts: &mut [Pt]) -> Ed {
     Ed { a: mul(&pow_small(&e.a, ell), &p8), d: mul(&pow_small(&e.d, ell), &m8) }
 }
 
-/// `[e] ⋆ E_A` for an exponent vector with entries in any small range.
+/// `[e] ⋆ E_A` for an exponent vector with entries in {−1, 0, 1}.
+///
+/// The signs are handled in constant time. Which entries are 0 is treated as
+/// public: private keys never have one (`sk_to_exps` gives ±1 only), and the
+/// zero entries exist for the test vectors.
 pub fn group_action(a_in: &[u8], exps: &[i8]) -> Result<Vec<u8>> {
     if exps.len() != N || a_in.len() != PK_LEN {
         return Err(Error::param("CSIDH: bad input length"));
     }
+    if exps.iter().any(|&x| !(-1..=1).contains(&x)) {
+        return Err(Error::param("CSIDH: exponents must be −1, 0 or 1"));
+    }
     let pr = params();
-    let mut e: Vec<i32> = exps.iter().map(|&x| x as i32).collect();
     let mut a = from_bytes(a_in).ok_or_else(|| Error::param("CSIDH: A ≥ p"))?;
-    let mut guard = 0u32;
-    while e.iter().any(|&x| x != 0) {
-        guard += 1;
-        if guard > 10_000 {
+    // swap[i] = 1 for e_i = −1 (the kernel comes from the twist): the sign bit.
+    let swap: Vec<u64> = exps.iter().map(|&x| ((x as u8) >> 7) as u64).collect();
+    // Primes still to process. Its contents depend on the exponents' zero
+    // pattern and on the random points only.
+    let mut todo: Vec<usize> = (0..N).filter(|&i| exps[i] != 0).collect();
+    let mut rounds = 0u32;
+    while !todo.is_empty() {
+        rounds += 1;
+        if rounds > 64 {
             return Err(Error::comp(INFO.id, "group action did not terminate"));
         }
-        let x = random_fp();
-        let rhs = mul(&x, &add(&mul(&x, &add(&x, &a)), &pr.one)); // x³ + A x² + x
-        let s = legendre(&rhs);
-        if s == 0 {
-            continue;
-        }
-        let set: Vec<usize> = (0..N).filter(|&i| e[i] != 0 && (e[i] > 0) == (s > 0)).collect();
-        if set.is_empty() {
-            continue;
-        }
         let mut curve = Ed::from_affine_a(&a);
-        // [(p+1)/k]P = [4·∏_{i∉S} ℓ_i]P
+        let c24 = curve.c24();
+        let (plus, minus) = sample_pair(&a);
+        // [(p+1)/k]: clear 4 and every prime that is not processed this round.
         let mut cof = vec![4u64];
         for i in 0..N {
-            if !set.contains(&i) {
+            if todo.binary_search(&i).is_err() {
                 mul_small(&mut cof, pr.ells[i]);
             }
         }
-        let p0 = xmul(&Pt { x, z: pr.one }, &cof, &curve.c24());
-        let ells_s: Vec<u64> = set.iter().map(|&i| pr.ells[i]).collect();
-        let st = strategy(&ells_s);
-        let mut stack: Vec<Pt> = Vec::new();
-        rec(&mut curve, p0, &set, 0, set.len(), &st, &mut stack, &mut e, s as i32);
+        let pair = [xmul(&plus, &cof, &c24), xmul(&minus, &cof, &c24)];
+        let ells: Vec<u64> = todo.iter().map(|&i| pr.ells[i]).collect();
+        let mut walk = Walk { set: &todo, st: strategy(&ells), swap: &swap, stack: Vec::new(), failed: Vec::new() };
+        walk.rec(&mut curve, pair, 0, todo.len());
+        todo = walk.failed;
         a = curve.affine();
     }
     Ok(to_bytes(&a))
 }
 
+/// A random point on `E_A` (`x³ + Ax² + x` a square) and one on its twist (a
+/// non-square). The loop depends on the random abscissas only.
+fn sample_pair(a: &Fp) -> (Pt, Pt) {
+    let pr = params();
+    let (mut plus, mut minus) = (None, None);
+    while plus.is_none() || minus.is_none() {
+        let x = random_fp();
+        let rhs = mul(&x, &add(&mul(&x, &add(&x, a)), &pr.one)); // x³ + A x² + x
+        match legendre(&rhs) {
+            1 if plus.is_none() => plus = Some(Pt { x, z: pr.one }),
+            -1 if minus.is_none() => minus = Some(Pt { x, z: pr.one }),
+            _ => {}
+        }
+    }
+    (plus.expect("set"), minus.expect("set"))
+}
+
 /// An evaluation strategy for one round: for every sub-range `[lo, hi)` of the
 /// round's (ascending) prime set, the split point and which half goes first.
 ///
-/// Cost model (field multiplications): a Montgomery-ladder bit costs 12, an
-/// ℓ-isogeny costs about 4ℓ for the kernel and 2ℓ per point pushed through it.
-/// `C(range) = min over splits of  L(other half) + C(first) + W(first) + C(second)`,
-/// where `W` is the cost of pushing one extra point through every isogeny of a
-/// range (the point that is kept for the second half). This is the usual
-/// optimal-strategy dynamic program, specialised to contiguous ranges.
+/// Every node carries a pair of points (curve and twist). Cost model (field
+/// multiplications): a Montgomery-ladder bit costs 12, an ℓ-isogeny costs
+/// about 4ℓ for the kernel and 2ℓ per point pushed through it. At a node
+/// splitting into a first half `F` and a second half `G`, both points are
+/// multiplied by `∏G` before `F`, then by `∏F` before `G` (the point of the
+/// opposite sign keeps the `F` primes, which the second multiplication
+/// clears), so the ladders cost `2·L(range)` whatever the split, and the pair
+/// kept for `G` is pushed through every isogeny of `F`:
+/// `C(range) = 2·L(range) + min over splits of C(F) + C(G) + 2·W(F)`.
 struct Strategy {
     n: usize,
     /// `choice[lo * n + hi - 1] = (m, first_is_left)`.
@@ -462,61 +499,70 @@ fn strategy(ells: &[u64]) -> Strategy {
             let mut best = f64::INFINITY;
             let mut bc = (0u32, true);
             for m in lo + 1..hi {
-                let cl = cost[at(lo, m)];
-                let cr = cost[at(m, hi)];
-                // left first: ladder by the right product, push P through the left.
-                let c1 = (lp[hi] - lp[m]) + cl + (wp[m] - wp[lo]) + cr;
-                // right first: ladder by the left product, push P through the right.
-                let c2 = (lp[m] - lp[lo]) + cr + (wp[hi] - wp[m]) + cl;
-                if c1 < best {
-                    best = c1;
-                    bc = (m as u32, true);
-                }
-                if c2 < best {
-                    best = c2;
-                    bc = (m as u32, false);
+                let both = cost[at(lo, m)] + cost[at(m, hi)];
+                let (wl, wr) = (wp[m] - wp[lo], wp[hi] - wp[m]);
+                // The cheaper half to push through goes first.
+                let (c, left_first) = if wl <= wr { (both + 2.0 * wl, true) } else { (both + 2.0 * wr, false) };
+                if c < best {
+                    best = c;
+                    bc = (m as u32, left_first);
                 }
             }
-            cost[at(lo, hi)] = best;
+            cost[at(lo, hi)] = best + 2.0 * (lp[hi] - lp[lo]);
             choice[at(lo, hi)] = bc;
         }
     }
     Strategy { n, choice }
 }
 
-/// Processes the primes `set[lo..hi]` given a point `p` whose order divides
-/// their product. `stack` holds points to push through every isogeny here.
-#[allow(clippy::too_many_arguments)]
-fn rec(
-    curve: &mut Ed,
-    p: Pt,
-    set: &[usize],
-    lo: usize,
-    hi: usize,
-    st: &Strategy,
-    stack: &mut Vec<Pt>,
-    e: &mut [i32],
-    s: i32,
-) {
-    let pr = params();
-    if p.is_inf() {
-        return;
+/// One round of the group action over the primes `set` (indices into `ells`).
+struct Walk<'a> {
+    set: &'a [usize],
+    st: Strategy,
+    /// Per prime: 1 when the kernel generator comes from the twist point.
+    swap: &'a [u64],
+    /// Point pairs to push through every isogeny of the current subtree.
+    stack: Vec<Pt>,
+    /// Primes whose kernel generator was at infinity (retried next round).
+    failed: Vec<usize>,
+}
+
+impl Walk<'_> {
+    /// Processes `set[lo..hi]` given a curve point and a twist point whose
+    /// orders divide the product of those primes.
+    fn rec(&mut self, curve: &mut Ed, pair: [Pt; 2], lo: usize, hi: usize) {
+        let pr = params();
+        if hi - lo == 1 {
+            let i = self.set[lo];
+            let [mut k, mut other] = pair;
+            cswap_pt(&mut k, &mut other, self.swap[i]);
+            // The only branch on a point: it reveals whether the chosen point
+            // has an ℓ part, which has probability 1/ℓ for either sign.
+            if k.is_inf() {
+                self.failed.push(i);
+                return;
+            }
+            *curve = isogeny(curve, &k, pr.ells[i], &mut self.stack);
+            return;
+        }
+        let (m, left_first) = self.st.choice[lo * self.st.n + hi - 1];
+        let m = m as usize;
+        let ((a0, a1), (b0, b1)) = if left_first { ((lo, m), (m, hi)) } else { ((m, hi), (lo, m)) };
+        // First half: clear the second half's primes from both points.
+        let kb = prod(&self.set[b0..b1]);
+        let c = curve.c24();
+        let q = [xmul(&pair[0], &kb, &c), xmul(&pair[1], &kb, &c)];
+        self.stack.extend_from_slice(&pair);
+        self.rec(curve, q, a0, a1);
+        let p1 = self.stack.pop().expect("pushed");
+        let p0 = self.stack.pop().expect("pushed");
+        // Second half: clear the first half's primes, which the point of the
+        // other sign still carries.
+        let ka = prod(&self.set[a0..a1]);
+        let c = curve.c24();
+        let r = [xmul(&p0, &ka, &c), xmul(&p1, &ka, &c)];
+        self.rec(curve, r, b0, b1);
     }
-    if hi - lo == 1 {
-        let i = set[lo];
-        *curve = isogeny(curve, &p, pr.ells[i], stack);
-        e[i] -= s;
-        return;
-    }
-    let (m, left_first) = st.choice[lo * st.n + hi - 1];
-    let m = m as usize;
-    let ((a0, a1), (b0, b1)) = if left_first { ((lo, m), (m, hi)) } else { ((m, hi), (lo, m)) };
-    // First half: kill the second half's primes in p.
-    let q = xmul(&p, &prod(&set[b0..b1]), &curve.c24());
-    stack.push(p);
-    rec(curve, q, set, a0, a1, st, stack, e, s);
-    let p2 = stack.pop().expect("pushed");
-    rec(curve, p2, set, b0, b1, st, stack, e, s);
 }
 
 // ------------------------------------------------------------------ validation (SPEC §3.6)
@@ -587,7 +633,8 @@ pub fn sk_to_exps(sk: &[u8]) -> Result<Vec<i8>> {
     if sk[SK_LEN - 1] & 0xFE != 0 {
         return Err(Error::comp(INFO.id, "non-canonical private key (padding bits set)"));
     }
-    Ok((0..N).map(|k| if (sk[k >> 3] >> (k & 7)) & 1 == 1 { 1 } else { -1 }).collect())
+    // bit 1 → +1, bit 0 → −1, without a branch.
+    Ok((0..N).map(|k| ((((sk[k >> 3] >> (k & 7)) & 1) << 1) as i8) - 1).collect())
 }
 
 pub(crate) struct CsidhNike;

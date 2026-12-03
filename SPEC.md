@@ -151,9 +151,8 @@ empty plaintext is a single final chunk of length 0.
 
 ## 3. Algorithm registry
 
-All sizes are in bytes. Post-quantum components are pinned to the implementations in §3.5. Their byte encodings for
-public keys, private keys, signatures and ciphertexts are exactly those of the pinned implementation, under the
-parameter-set name shown in *code font*.
+All sizes are in bytes. Post-quantum components are defined by the specifications in §3.5. *Code font* gives the parameter-set label used by
+liboqs, as a convenient cross-reference.
 
 ### 3.1 Signature components (profile `0x0001`, **U26-SIG-MAX**)
 
@@ -236,18 +235,48 @@ This profile is used only inside U26-HS. It is U26-KEM-MAX **without** RSA-4096-
 the two components whose key generation is too slow to run on every handshake: pk ≈ 40.3 KB, ct ≈ 47.5 KB. Both excluded
 components still protect every handshake, because U26-HS also encapsulates to the responder's static U26-KEM-MAX key (§7.3).
 
-### 3.5 Pinned implementations
+### 3.5 Normative specifications
 
-| Components | Pinned to |
-|---|---|
-| 0x0202–0x020E, 0x1202, 0x1203, 0x1205–0x1207 | **liboqs** commit `7a3ace82dff5e2f70a70da49fa382eef4106c086` (tag `0.17.0-rc1`), algorithm names as in the tables |
-| 0x0201 ML-DSA-87, 0x1201 ML-KEM-1024 | FIPS 203/204, which any conformant implementation meets. ML-DSA private keys are the 32-byte seed ξ. ML-KEM private keys are the 64-byte seed `d \|\| z`. |
-| 0x1204 sntrup1277 | **libntruprime-20260717** (`ntruprime_kem_sntrup1277_*`) |
-| Classical | the standards cited, with the conventions in §4.3 |
+Each component is the algorithm defined by the document below, for the parameter set named in §3.1–§3.3. The
+document defines the algorithm and its byte encodings: public key, private key, signature, ciphertext and shared
+secret. U26 does not follow whatever a particular library happens to do. Where a scheme publishes known-answer tests
+(KATs), its encodings are those of the KAT files of that version. U26 always uses the newest version that has
+independent conforming implementations. Section 3.7 lists the implementations known to conform.
 
-Each pin fixes the byte formats. Any implementation that produces and accepts the same bytes conforms. Moving a pin to a
-different version of the primitive, for example final FIPS 206 FN-DSA instead of Falcon-padded-1024, requires a new
-component ID and therefore a new profile.
+| ID | Component | Normative specification |
+|---|---|---|
+| 0x0201 | ML-DSA-87 | FIPS 204 (2024). Private key = the 32-byte seed ξ. |
+| 0x0202 | Falcon-1024, padded encoding | Falcon specification v1.2 (2020), fixed-length padded signatures of 1280 bytes. FIPS 206 (FN-DSA) has not been published; when it is, it becomes a new U26 edition. |
+| 0x0203, 0x0204 | SLH-DSA-SHAKE-256s, SLH-DSA-SHA2-256s | FIPS 205 (2024), pure variants |
+| 0x0205, 0x0206 | FAEST-256s, FAEST-EM-256s | FAEST specification version 3 (NIST additional signatures, round 3) |
+| 0x0207 | MAYO-5 | MAYO round 3 specification (NIST additional signatures, round 3). Not wire-compatible with round 2. |
+| 0x0208 | UOV OV-V, pkc-skc | UOV round 3 specification |
+| 0x0209 | SNOVA V-K | SNOVA specification version 3 (round 3) |
+| 0x020A | QR-UOV 5q31L10 (SHAKE) | QR-UOV round 3 specification |
+| 0x020B | MQOM cat-5 gf2-shorter (constant-time variant) | MQOM version 3 (round 3) |
+| 0x020C | SDitH L5 gf2-short | SDitH version 3 (round 3) |
+| 0x020D | CROSS-RSDP(G)-256-small | CROSS specification version 2.2 (round 2, final submission) |
+| 0x020E | SQIsign NIST level V | SQIsign round 3 specification (parameter set over the 664-bit prime, labelled `SQIsign-p664-17` in liboqs) |
+| 0x1201 | ML-KEM-1024 | FIPS 203 (2024). Private key = the 64-byte seed `d \|\| z`. |
+| 0x1202 | FrodoKEM-1344-SHAKE (salted) | FrodoKEM ISO preliminary standardization proposal (2023-03-14) |
+| 0x1203 | NTRU-HPS-4096-821 | NTRU NIST round 3 submission |
+| 0x1204 | sntrup1277 | NTRU Prime NIST round 3 specification |
+| 0x1205 | HQC-5 | HQC specification version 5.1.0 |
+| 0x1206 | BIKE-L5 | BIKE specification version 5.1 (2022-10-10): `e = H(m)`. Version 5.2 (`e = H(m, μ)`) has no independent second implementation yet. Adopting it would make a new U26 edition. |
+| 0x1207 | Classic McEliece mceliece8192128 | Classic McEliece NIST round 4 specification |
+| 0x2201 | CSIDH-4096 | §3.6 of this document |
+| classical | RSA, EC, EdDSA, BIP-340, SM2, GOST, BLS, FFDH | the standards cited in §3.1–§3.3, with the conventions of §4.3 and §5.2 |
+
+### 3.7 Conforming implementations (informative)
+
+| Implementation | Covers | Notes |
+|---|---|---|
+| liboqs, commit `7a3ace82dff5e2f70a70da49fa382eef4106c086` (tag 0.17.0-rc1) | 0x0202–0x020E, 0x1202, 0x1203, 0x1205–0x1207 | Classic McEliece must be enabled at build time |
+| libntruprime-20260717 | 0x1204 | |
+| purecrypto (Rust), the revision pinned in `rust/Cargo.toml` | all components except CSIDH, which `rust/` implements itself | See `rust/COMPAT.md` for status |
+| pyca/cryptography (OpenSSL 3.5), Go standard library, CIRCL | ML-DSA, ML-KEM and the classical components | |
+
+The official test vectors (§12) are the arbiter. An implementation conforms if it passes them.
 
 ### 3.6 CSIDH-4096 parameters
 
@@ -277,6 +306,16 @@ Every serialized object starts with:
 ```
 Header = "U26!" || u8(version = 0x01) || u8(type)
 ```
+
+**The version byte is the U26 edition, and there is no negotiation.** U26 is one fixed construction: every component,
+parameter set, encoding and combiner is part of the edition. An implementation supports exactly the editions it
+implements, and it rejects any object carrying a version byte it does not implement. Changing anything at all
+(upgrading a component to a new specification version, adding or removing a component, changing an encoding) defines
+a new edition with a new version byte; editions are never mixed inside one object or one handshake. The profiles in
+§3 are not options either. Each one is fixed by the object's role: signing, encryption, key agreement, or ephemeral
+encryption inside U26-HS.
+
+All drafts before 1.0 use version byte 0x01 and may change incompatibly. Version 1.0 freezes edition 0x01.
 
 | type | Object |
 |---|---|

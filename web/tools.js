@@ -294,6 +294,125 @@ function panelAgree() {
     mine.el, theirs.el, h("div", { class: "row" }, go), st, out);
 }
 
+// ------------------------------------------------------------------ certificates (docs/x509.md)
+function pemOrDer(text) {
+  return /-----BEGIN /.test(text) ? enc.encode(text) : null;
+}
+function certSource(id, label) {
+  const ta = h("textarea", { id: `${id}-pem`, placeholder: "Paste PEM (-----BEGIN CERTIFICATE----- …) or choose a file", spellcheck: "false" });
+  const file = h("input", { type: "file", id: `${id}-file`, "aria-label": `${label} file` });
+  return {
+    el: h("div", { class: "field" }, h("label", { for: `${id}-pem` }, label), ta, file),
+    async value() {
+      if (file.files[0]) return readFile(file.files[0]);
+      if (ta.value.trim()) return pemOrDer(ta.value) || fromHex(ta.value);
+      return null;
+    },
+  };
+}
+function fieldsTable(info) {
+  const rows = [];
+  const add = (k, v) => v != null && v !== "" && rows.push(h("tr", {}, h("th", {}, k), h("td", {}, typeof v === "string" ? v : JSON.stringify(v))));
+  add("Type", info.kind);
+  add("Subject", info.subject);
+  add("Issuer", info.issuer);
+  if (info.validity) add("Valid", `${info.validity.notBefore} to ${info.validity.notAfter}`);
+  if (info.publicKey) add("Public key", [info.publicKey.name, info.publicKey.profileName, info.publicKey.displayId, info.publicKey.size && bytes(info.publicKey.size)].filter(Boolean).join(", "));
+  add("Signature algorithm", info.signatureAlgorithm && (info.signatureAlgorithm.name || info.signatureAlgorithm.oid));
+  add("Serial", info.serial);
+  for (const e of info.extensions || []) add(`${e.name}${e.critical ? " (critical)" : ""}`, e.value);
+  if (info.fingerprints) add("SHA-256", info.fingerprints.sha256);
+  add("Size", info.size && bytes(info.size));
+  return h("table", {}, h("tbody", {}, rows));
+}
+function subjectInput(id) {
+  const inp = h("input", { type: "text", id, placeholder: "CN=example.org,O=Example" });
+  return { el: h("div", { class: "field" }, h("label", { for: id }, "Subject"), inp), value: () => inp.value.trim() };
+}
+const downloadPem = async (der, label, name) => download(enc.encode(await u26.pemEncode(label, der)), name);
+
+function panelCerts() {
+  // inspect
+  const src = certSource("x-in", "Certificate or CSR");
+  const issuer = certSource("x-iss", "Issuer certificate (optional, to check the signature)");
+  const out = h("div", {});
+  const st = h("p", { class: "status", role: "status" });
+  const inspect = h("button", { class: "primary", onclick: async () => {
+    const data = await src.value();
+    if (!data) return status(st, "bad", "Paste a PEM block or choose a file.");
+    const info = await busy(inspect, st, "Parsing…", () => u26.x509Parse(data));
+    if (!info) return;
+    out.replaceChildren(fieldsTable(info));
+    const iss = await issuer.value();
+    try {
+      const v = await u26.x509Verify(data, iss, {});
+      status(st, v.valid ? "ok" : "bad", v.valid ? "Parsed. The signature is valid." : `Parsed. Signature check: ${v.reason}`);
+    } catch (e) {
+      status(st, "", `Parsed. ${describe(e)}`);
+    }
+  } }, "Inspect");
+
+  // create CA
+  const caKey = keySelect("x-ca-key", "CA signing key", (k) => k.kind === "sig" && k.priv);
+  const caSubj = subjectInput("x-ca-subj");
+  const caDays = h("input", { type: "number", id: "x-ca-days", value: "3650", min: "1" });
+  const caSt = h("p", { class: "status", role: "status" });
+  const mkCa = h("button", { class: "primary", onclick: async () => {
+    const k = caKey.get();
+    if (!k || !caSubj.value()) return status(caSt, "bad", "Choose a signing key and enter a subject.");
+    const der = await busy(mkCa, caSt, "Signing the certificate…", () => u26.x509SelfSigned({ sigKey: k.priv, subject: caSubj.value(), days: Number(caDays.value), isCA: true }));
+    if (!der) return;
+    await downloadPem(der, "CERTIFICATE", `${k.name}-ca.crt`);
+    status(caSt, "ok", `Created a ${bytes(der.length)} CA certificate in ${secs(caSt)}. Downloaded ${k.name}-ca.crt.`);
+  } }, "Create CA certificate");
+
+  // CSR
+  const csrKey = keySelect("x-csr-key", "Key to certify", (k) => k.priv);
+  const csrSig = keySelect("x-csr-sig", "Your signing key (needed for encryption and key-agreement keys)", (k) => k.kind === "sig" && k.priv);
+  const csrSubj = subjectInput("x-csr-subj");
+  const csrSt = h("p", { class: "status", role: "status" });
+  const mkCsr = h("button", { class: "primary", onclick: async () => {
+    const k = csrKey.get();
+    if (!k || !csrSubj.value()) return status(csrSt, "bad", "Choose a key and enter a subject.");
+    const p = { key: k.priv, subject: csrSubj.value() };
+    if (k.kind !== "sig") {
+      const sk = csrSig.get();
+      if (!sk) return status(csrSt, "bad", "A request for an encryption or key-agreement key is signed with one of your signing keys. Generate one first.");
+      p.signingKey = sk.priv;
+    }
+    const der = await busy(mkCsr, csrSt, "Signing the request…", () => u26.csrCreate(p));
+    if (!der) return;
+    await downloadPem(der, "CERTIFICATE REQUEST", `${k.name}.csr`);
+    status(csrSt, "ok", `Created a ${bytes(der.length)} request in ${secs(csrSt)}. Downloaded ${k.name}.csr.`);
+  } }, "Create request");
+
+  // issue from CSR
+  const isKey = keySelect("x-is-key", "CA signing key", (k) => k.kind === "sig" && k.priv);
+  const isCa = certSource("x-is-ca", "CA certificate");
+  const isCsr = certSource("x-is-csr", "Certificate request");
+  const isDays = h("input", { type: "number", id: "x-is-days", value: "365", min: "1" });
+  const isSt = h("p", { class: "status", role: "status" });
+  const issue = h("button", { class: "primary", onclick: async () => {
+    const k = isKey.get();
+    const ca = await isCa.value(), csr = await isCsr.value();
+    if (!k || !ca || !csr) return status(isSt, "bad", "Choose the CA key, the CA certificate and a request.");
+    const der = await busy(issue, isSt, "Checking the request and signing…", () => u26.x509IssueFromCsr({ caKey: k.priv, caCert: ca, csr, days: Number(isDays.value) }));
+    if (!der) return;
+    await downloadPem(der, "CERTIFICATE", "issued.crt");
+    status(isSt, "ok", `Issued a ${bytes(der.length)} certificate in ${secs(isSt)}. Downloaded issued.crt.`);
+  } }, "Issue certificate");
+
+  return h("div", {}, h("h3", {}, "Certificates"),
+    h("p", { class: "intro" }, "Read any X.509 certificate or request, including ordinary RSA and elliptic-curve ones, and make U26 ones: a CA, requests, and certificates issued from them. U26 certificates are large; a CA certificate is about 0.7 MB."),
+    src.el, issuer.el, h("div", { class: "row" }, inspect), st, out,
+    h("h3", { class: "sub" }, "Create a CA certificate"), unsupportedNotice("Signing certificates"),
+    caKey.el, caSubj.el, h("div", { class: "field" }, h("label", { for: "x-ca-days" }, "Valid for (days)"), caDays), h("div", { class: "row" }, mkCa), caSt,
+    h("h3", { class: "sub" }, "Request a certificate"),
+    csrKey.el, csrSig.el, csrSubj.el, h("div", { class: "row" }, mkCsr), csrSt,
+    h("h3", { class: "sub" }, "Issue a certificate from a request"),
+    isKey.el, isCa.el, isCsr.el, h("div", { class: "field" }, h("label", { for: "x-is-days" }, "Valid for (days)"), isDays), h("div", { class: "row" }, issue), isSt);
+}
+
 function panelBundles() {
   const file = h("input", { type: "file", id: "bd-file" });
   const info = h("div", {});
@@ -340,7 +459,7 @@ export async function mount(root) {
 
   const panels = [
     ["Keys", panelKeys()], ["Encrypt", panelEncrypt()], ["Decrypt", panelDecrypt()],
-    ["Sign", panelSign()], ["Verify", panelVerify()], ["Key agreement", panelAgree()], ["Bundles", panelBundles()],
+    ["Sign", panelSign()], ["Verify", panelVerify()], ["Key agreement", panelAgree()], ["Bundles", panelBundles()], ["Certificates", panelCerts()],
   ];
   const tabs = h("div", { class: "tool-tabs", role: "tablist", "aria-label": "Tools" });
   const bodies = panels.map(([label, body], i) => {

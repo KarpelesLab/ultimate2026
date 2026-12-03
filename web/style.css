@@ -199,3 +199,4 @@ footer.site p { max-width: var(--measure); margin: 0; }
   .seg .seg-name { display: none; }
 }
 .keyring td.num, .keyring th.num { padding-right: 1.5rem; }
+.tool-panel h3.sub { margin-top: 2.25rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }

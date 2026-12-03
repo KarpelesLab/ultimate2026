@@ -5,3 +5,6 @@ __pycache__/
 /go/bin/
 *.test
 *.egg-info/
+target/
+node_modules/
+/js/dist/

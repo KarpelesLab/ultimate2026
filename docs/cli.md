@@ -8,7 +8,8 @@ Conventions:
 
 - **Hex arguments** (`--ctx`, `--aad`, `--pass`, `--prologue`) are lowercase hex. They default to empty.
 - **Exit codes:** `0` success; `1` a cryptographic check failed (invalid signature, decryption failure, rejected
-  bundle, failed handshake); `2` usage error or malformed input. A check-type command that exits `1` prints a
+  bundle, failed handshake); `2` usage error or malformed input. `3`: this implementation does not support a
+  component the operation needs (for example, a primitive missing from its crypto library). The harness counts exit 3 as a skip, not a failure. A check-type command that exits `1` prints a
   one-line reason on stderr.
 - **Output:** commands that print a value print lowercase hex followed by one newline, and nothing else on stdout.
   Diagnostics go to stderr.

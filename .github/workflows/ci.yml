@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deps:
+    name: Native dependencies (liboqs, libntruprime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: third_party/prefix
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build && ./scripts/build-deps.sh
+
+  python:
+    needs: deps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: third_party/prefix
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m venv python/.venv && python/.venv/bin/pip install -e 'python[test]'
+      - run: cd python && .venv/bin/python -m pytest
+      - name: Official vectors
+        run: cd python && .venv/bin/python -m u26.vectors check ../vectors
+
+  go:
+    needs: deps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: third_party/prefix
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: cd go && go test -short -timeout 60m ./...
+      - name: Official vectors
+        run: cd go && go run ./cmd/u26vec ../vectors
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cd rust && cargo test --release
+      - name: Official vectors
+        # Non-blocking until purecrypto gains BIKE v5.1 and UOV/SNOVA/QR-UOV/MQOM/SDitH (rust/COMPAT.md).
+        continue-on-error: true
+        run: cd rust && cargo run --release --bin u26 -- vectors ../vectors
+      - name: WebAssembly build
+        run: cd rust && cargo build --release --target wasm32-unknown-unknown --features wasm --lib
+
+  interop:
+    needs: [deps]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: third_party/prefix
+          key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
+          fail-on-cache-miss: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: python -m venv python/.venv && python/.venv/bin/pip install -e python
+      - run: cd go && go build -o bin/u26 ./cmd/u26
+      - run: cd rust && cargo build --release --bin u26
+      - name: Interop matrix, Python and Go (fast)
+        run: python3 interop/run.py --impls python,go --jobs 4
+      - name: Interop matrix, all implementations (fast)
+        # Non-blocking until purecrypto's gaps are closed (rust/COMPAT.md).
+        continue-on-error: true
+        run: python3 interop/run.py --impls python,go,rust --jobs 4
+      - name: Interop matrix, all implementations (handshakes)
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: python3 interop/run.py --impls python,go,rust --slow --jobs 4

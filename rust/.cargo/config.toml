@@ -1,0 +1,14 @@
+# The purecrypto git dependency is fetched through the git CLI (works with
+# url.insteadOf rewrites and credential helpers).
+[net]
+git-fetch-with-cli = true
+
+# Several post-quantum components (MAYO-5, BIKE-L5, SQIsign level 5) keep large
+# working buffers on the stack. The wasm32 default stack is 1 MiB; give the
+# module 16 MiB of shadow stack.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]
+
+# Keep build artefacts inside rust/ (overrides a user-level target-dir).
+[build]
+target-dir = "target"

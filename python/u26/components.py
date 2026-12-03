@@ -181,7 +181,7 @@ class _OpenSSLCurve:
 
 
 P521 = _OpenSSLCurve(ec.SECP521R1(), 66,
-                     0x01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409)
+                     0x1FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409)
 BP512 = _OpenSSLCurve(ec.BrainpoolP512R1(), 64,
                       0xAADD9DB8DBE9C48B3FD4E6AE33C9FC07CB308DB3B3C9D20ED6639CCA70330870553E5C414CA92619418661197FAC10471DB1D381085DDADDB58796829CA90069)
 
@@ -230,12 +230,9 @@ class EdDSA:
         return k.public_key().public_bytes_raw(), k.private_bytes_raw()
 
     def check_pk(self, pk):
+        # SPEC §10.6: length only at import; a key that does not decode fails every verification.
         if len(pk) != self.pk_len:
             raise ComponentError(f"{self.name}: bad public key length")
-        try:
-            self._pub.from_public_bytes(pk)
-        except ValueError as exc:
-            raise ComponentError(f"{self.name}: invalid public key") from exc
 
     def sign(self, sk, msg):
         return self._priv.from_private_bytes(sk).sign(msg)

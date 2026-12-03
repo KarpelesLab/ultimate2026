@@ -1,0 +1,51 @@
+[package]
+name = "u26"
+version = "0.2.0"
+edition = "2024"
+description = "Rust implementation of the ultimate2026 (U26) composite public-key schemes, on purecrypto"
+license = "MIT"
+publish = false
+
+[lib]
+# The library target is named `ultimate2026` so that its wasm artefact
+# (ultimate2026.wasm) does not collide with the `u26` binary on wasm32.
+name = "ultimate2026"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "u26"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# The `u26` command-line tool (std + filesystem); not used by the library itself.
+cli = []
+# wasm-bindgen API (src/wasm.rs) for wasm32-unknown-unknown.
+wasm = ["dep:wasm-bindgen"]
+# Slow tests (CSIDH group actions, full handshakes, full-profile key generation).
+slow-tests = []
+
+[dependencies]
+purecrypto = { git = "https://github.com/KarpelesLab/purecrypto", rev = "28e531b744fb235547af9c3cd147aee96af8f6c4", default-features = false, features = [
+    "std", "alloc", "hash", "cipher", "kdf", "bignum", "rng", "linux-getrandom",
+    "rsa", "dh", "ec", "bip340", "gost", "bls",
+    "ed25519-table", "ed448-table", "secp256k1-table", "streebog-table",
+    "mlkem", "mldsa", "slhdsa", "falcon", "faest", "mayo", "cross", "sqisign",
+    "frodokem", "ntru", "ntruprime", "hqc", "bike", "mceliece",
+] }
+wasm-bindgen = { version = "=0.2.121", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.test]
+opt-level = 1

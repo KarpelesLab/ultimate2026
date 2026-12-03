@@ -369,7 +369,7 @@ The sign-then-verify check is mandatory. On ABORT nothing is output.
 | Component | How `input_i` is signed |
 |---|---|
 | RSA-PSS | RSASSA-PSS-SIGN(input_i): EMSA-PSS with SHA-512, MGF1-SHA-512 and a 64-byte random salt |
-| ECDSA (P-521, brainpool) | ECDSA over SHA-512(input_i). The nonce is random or hedged (RFC 6979 §3.6 with fresh additional data). |
+| ECDSA (P-521, brainpool) | ECDSA over SHA-512(input_i). The nonce is random, deterministic (RFC 6979) or hedged (RFC 6979 §3.6 with fresh additional data); hedged is RECOMMENDED. Verifiers cannot tell these apart, and the per-signature `R` already makes `input_i` unpredictable. |
 | Ed448, Ed25519 | RFC 8032 pure mode. Ed448 uses an empty context. |
 | BIP-340 | `msg32 = SHA-256(t \|\| t \|\| input_i)` with `t = SHA-256("U26-SIG-v1/BIP340")`. Then BIP-340 `Sign(sk, msg32, aux_rand = rng(32))`. |
 | SM2 | GB/T 32918.2 with ID = `"ultimate2026"` (ENTL = 96). `Z_A = SM3(ENTL \|\| ID \|\| a \|\| b \|\| x_G \|\| y_G \|\| x_A \|\| y_A)`, `e = SM3(Z_A \|\| input_i)`. |
@@ -648,6 +648,8 @@ Bundle = Body || bytes(Sign(SigSK, Body, ctx = "U26-bundle-v1"))
 
 The signing key certifies the KEM and NIKE keys. The three keys MUST use the profiles U26-SIG-MAX, U26-KEM-MAX and
 U26-NIKE-MAX respectively.
+
+Validation takes the current time `now` as an input; environments without a trustworthy clock, such as WebAssembly, pass it in explicitly.
 
 A bundle MUST be rejected if any of the following holds:
 

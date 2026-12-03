@@ -49,6 +49,10 @@ def available(name: str) -> bool:
     return Path(cmd[0]).exists() or shutil.which(cmd[0]) is not None
 
 
+class Unsupported(Exception):
+    """An implementation exited 3: it lacks a component the operation needs."""
+
+
 class Runner:
     def __init__(self, work: Path, impls: list[str], jobs: int):
         self.work, self.impls, self.jobs = work, impls, jobs
@@ -61,6 +65,8 @@ class Runner:
     def run(self, impl: str, *args, check: bool = False, input_data: bytes | None = None, timeout: int = 1800):
         p = subprocess.run(impl_cmd(impl) + [str(a) for a in args], capture_output=True, input=input_data,
                            env=self.env, timeout=timeout)
+        if p.returncode == 3:
+            raise Unsupported(p.stderr.decode(errors="replace").strip()[-200:])
         if check and p.returncode != 0:
             raise RuntimeError(f"{impl} {' '.join(map(str, args[:1]))} exited {p.returncode}: "
                                f"{p.stderr.decode(errors='replace').strip()[-300:]}")
@@ -84,6 +90,8 @@ class Runner:
                 self.record("SKIP", name, r[4:].strip())
             else:
                 self.record("FAIL", name, str(r))
+        except Unsupported as exc:
+            self.record("SKIP", name, f"unsupported: {exc}")
         except Exception as exc:  # noqa: BLE001
             self.record("FAIL", name, f"{type(exc).__name__}: {exc}")
 
@@ -100,7 +108,11 @@ class Runner:
         def gen(impl, kind):
             k = self.d(impl, f"{kind}.key")
             pub = self.d(impl, f"{kind}.pub")
-            p = self.run(impl, "keygen", kind, k)
+            try:
+                p = self.run(impl, "keygen", kind, k)
+            except Unsupported as exc:
+                self.record("SKIP", f"keygen/{impl}/{kind}", f"unsupported: {exc}")
+                return
             if p.returncode != 0:
                 self.record("SKIP", f"keygen/{impl}/{kind}", p.stderr.decode(errors="replace").strip()[-200:])
                 return
@@ -241,6 +253,8 @@ class Runner:
             except subprocess.TimeoutExpired:
                 pi.kill(), pr.kill()
                 return "timeout"
+            if 3 in (ci, cr):
+                return "SKIP unsupported component"
             if ci or cr:
                 return (f"exit codes initiator={ci} responder={cr}: {pi.stderr.read().decode(errors='replace')[-200:]}"
                         f" | {pr.stderr.read().decode(errors='replace')[-200:]}")

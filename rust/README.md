@@ -1,0 +1,188 @@
+# u26: Rust implementation of ultimate2026 (on purecrypto)
+
+This is the third implementation of [SPEC.md](../SPEC.md) (draft v0.2), after `python/` and `go/`. All cryptography
+comes from **purecrypto** (pure Rust, no foreign code), pinned to git rev
+`28e531b744fb235547af9c3cd147aee96af8f6c4`. The only U26-specific crypto code is the combiners and CSIDH-4096,
+which purecrypto lacks.
+
+**Status:** see [COMPAT.md](COMPAT.md).
+
+- Five signature components are **missing** from purecrypto: UOV, SNOVA, QR-UOV, MQOM, SDitH. Every U26-SIG
+  operation is therefore *unsupported*, and with it bundles, signcryption and handshake authentication. Each one
+  returns `Error::Unsupported(alg_id)`.
+- **BIKE-L5 mismatches** the pinned liboqs version: purecrypto implements spec v5.2, liboqs 0.17.0-rc1 implements
+  v5.1. As a result, KEM-MAX ciphertexts do not interoperate with the Python and Go implementations.
+- Everything else is byte compatible with the official vectors.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/sym.rs` | §2: THash, KMAC256, TKDF, TMAC, TStream, DEM records |
+| `src/components/` | §3: uniform `SigComponent` / `KemComponent` / `NikeComponent` traits and the registry (`classical.rs`, `pq.rs`, `ffdh.rs`). Unsupported components are registered placeholders. |
+| `src/components/csidh.rs`, `csidh_field.rs` | §3.6: CSIDH-4096. Group action, supersingularity validation, a DP-optimised evaluation strategy. Field arithmetic is purecrypto's `MontModulus<64>`, or a portable 32-bit-limb backend on wasm32. |
+| `src/keys.rs` | §4: composite keys, fingerprints, canonical parsing |
+| `src/sig.rs`, `kem.rs`, `enc.rs`, `nike.rs` | §5, §6, §7.1 |
+| `src/hs.rs` | §7.2–§7.3: U26-HS state, step-wise initiator and responder, transport with deterministic rekeying |
+| `src/bundle.rs`, `protect.rs` | §8 |
+| `src/wasm.rs` | wasm-bindgen API (feature `wasm`) |
+| `src/main.rs`, `src/cli/` | the `u26` binary: docs/cli.md, plus `u26 vectors` and `u26 components` |
+| `wasm/build.sh`, `wasm/smoke.cjs` | wasm packaging and a Node smoke test |
+| `examples/` | interop diagnostics used for COMPAT.md (`diag_kem`, `diag_vectors`, `emit_components`, `emit_keys`) |
+
+The library target is named `ultimate2026`, so that `ultimate2026.wasm` does not collide with the `u26` binary on
+wasm32. The package and the binary are named `u26`.
+
+## Build, test, check the vectors
+
+```sh
+cd rust
+cargo build --release                       # library + the `u26` binary (target/release/u26)
+cargo test                                  # fast tests (~40 s)
+cargo test --release -- --ignored           # slow tests: CSIDH, NIKE-MAX, handshake, rekey, official vectors
+./target/release/u26 vectors ../vectors     # official vectors: one PASS/FAIL/SKIP line per check
+./target/release/u26 vectors ../vectors keys   # extra: every vector private key loads and matches its public key
+./target/release/u26 components             # which components this build supports
+```
+
+`.cargo/config.toml` keeps `target/` inside `rust/`, and it fetches the git dependency with the git CLI.
+
+### Official vector results
+
+`u26 vectors ../vectors` reports **209 passed, 19 failed, 43 skipped** and exits 1, after about 1 min 50 s.
+Those 271 lines are 238 official checks (176 pass, 19 fail, 43 skip) plus 33 `-partial` checks, which all pass.
+
+- **SKIP (43):** the checks that need U26-SIG, because of the 5 unsupported components:
+  - 30 of the 32 `sig/*` cases. `sig-wrong-key` and `sig-truncated` are decided before any component runs, and
+    they pass.
+  - 3 bundles.
+  - 10 component signature vectors (valid and invalid, for each of UOV, SNOVA, QR-UOV, MQOM and SDitH).
+
+  For each skipped sig and bundle check, a `<name>-partial` check verifies the components that are available. It
+  shows that μ, M', `input_i`, the AND logic and the bundle body are byte compatible: each valid case verifies,
+  each corrupted case fails in the corrupted component, and corruptions in an unsupported component go
+  undetected, as expected. The handshake checker has the same `-partial` mechanism for the key schedule and the
+  confirmations.
+- **FAIL (19):** exactly the checks that decapsulate a BIKE-L5 ciphertext produced by liboqs (COMPAT.md):
+  - `component-kem/BIKE-L5` with the valid ciphertext. The implicit-rejection vector passes.
+  - All 6 `kem/*` cases.
+  - The 7 successful-decryption `enc/*` cases.
+  - All 5 `hs/*` steps. The first handshake trace entry (`es`, pure NIKE including CSIDH) matches, and
+    `static-kem` does not.
+
+  `examples/diag_vectors.rs` replays `enc.json` and `hs.json` with the BIKE shared secrets computed by liboqs (via
+  the Python reference, see COMPAT.md). All 26 checks then pass: every handshake trace entry, `h_final`, the
+  session id, the traffic keys and the five transport records.
+- **PASS:**
+  - manifest
+  - all primitives: THash, KMAC256, TKDF, TMAC, TStream, DEM, Streebog, both constants, the CSIDH group action,
+    both SQALE exponent vectors and the 6 CSIDH validation cases
+  - all component vectors except BIKE (valid) and the 5 missing signature schemes
+  - NIKE, including CSIDH-4096
+  - protected keys
+  - the enc error cases
+
+  Note that the enc error cases currently pass vacuously, because decryption already fails at the wrap tag
+  (SPEC_ISSUES.md #6).
+
+The ignored test `official_vectors_only_fail_where_purecrypto_mismatches` asserts that every FAIL is BIKE-related.
+
+## The `u26` command
+
+It implements [docs/cli.md](../docs/cli.md) (impl name `rust`):
+
+- `keygen`, `pubkey`, `fingerprint`
+- `sign`, `verify`
+- `kem-encaps`, `kem-decaps`
+- `encrypt`, `decrypt`, `signcrypt`, `decrypt-verify`
+- `nike`
+- `bundle-create`, `bundle-verify`
+- `protect`, `unprotect`
+- `hs-initiate`, `hs-respond` (stdio framing, JSON report)
+
+Exit codes are 0, 1 (a cryptographic check failed) and 2 (usage or malformed input). An operation that needs an
+unsupported component prints `u26: unsupported component 0x0208 (OV-V-pkc-skc): …` and exits 2 (SPEC_ISSUES.md
+#3). This currently applies to `keygen sig`, `sign`, `verify`, `signcrypt`, `decrypt-verify`, both `bundle-*`
+commands and both `hs-*` commands.
+
+## WebAssembly
+
+```sh
+cargo build --target wasm32-unknown-unknown --features wasm --release   # succeeds (lib + bin)
+./wasm/build.sh web        # or nodejs / bundler: wasm-bindgen 0.2.121 → target/pkg-<target>/
+node wasm/smoke.cjs        # after ./wasm/build.sh nodejs
+U26_SMOKE_CSIDH=1 node wasm/smoke.cjs   # also checks nike.json in wasm (~100 s)
+```
+
+- **Size:** `ultimate2026_bg.wasm` is **4.4 MB** (4,390,541 bytes after wasm-bindgen, no wasm-opt).
+- **Stack:** `.cargo/config.toml` gives wasm32 a 16 MiB stack, because MAYO-5, BIKE and SQIsign need large stack
+  frames.
+- **Randomness:** with the `wasm` feature the library draws randomness from `crypto.getRandomValues`, through
+  wasm-bindgen.
+- **The `purecrypto` import:** purecrypto's own wasm `OsRng` (used internally, e.g. for RSA blinding) imports
+  `purecrypto.random_get` from the host. `wasm/build.sh` patches the generated glue to serve that import from
+  `getRandomValues` on the module memory, so the package needs nothing extra.
+- **No clock:** the library reads no clock. Bundle and handshake APIs take `now` (Unix seconds).
+
+The API:
+
+- `components()` returns a JSON list of `{id, name, role, supported}`.
+- Keys and hashing: `keygen(kind)`, `pubkey`, `fingerprint`.
+- Signatures: `sign(sk, msg, ctx)`, `verify(pk, msg, sig, ctx)`.
+- KEM: `kem_encaps(pk)` returns `{ct, ms}`; `kem_decaps`.
+- Encryption: build a `new Recipients()` with `.add(pk, anonymous)`, then call
+  `encrypt(recipients, msg, aad, chunkSize)` or `signcrypt(senderSk, recipients, msg, aad)`. Decrypt with
+  `decrypt(sk, data, aad)` or `decrypt_verify(sk, senderPk, data, aad)`.
+- Key agreement: `nike_agree(sk, peerPk)`.
+- Bundles: `bundle_create(sigSk, kemPk, nikePk, userId, created, expires)`, `bundle_verify(bundle, now)`.
+- Protected keys: `protect_key(sk, pass, testParams)`, `unprotect_key(blob, pass, testMode)`.
+- Handshake, step-wise: `new HsInitiator(ownBundle, sigSk, nikeSk, peerBundle, prologue, now)` with
+  `.writeMsg1()`, `.readMsg2(m)`, `.writeMsg3(cached)`, then `.seal(p, final)` and `.open(rec)`, plus
+  `.lastFinal`, `.sessionId` and `.transcriptHash`. `new HsResponder(ownBundle, sigSk, kemSk, nikeSk, prologue, now)`
+  has `.addKnownBundle(b)`, `.readMsg1(m)`, `.writeMsg2()`, `.readMsg3(m)` (which returns the peer user id), then
+  `.seal` and `.open`.
+
+Errors are thrown as JS `Error`s.
+
+## Performance (x86-64, release)
+
+| Operation | Native | wasm (Node 26) |
+|---|---|---|
+| CSIDH-4096 group action, 417 primes (keygen / NIKE) | ≈ 13–14 s | ≈ 50 s |
+| CSIDH-4096 public-key validation | ≈ 0.9 s | ≈ 5 s |
+| KEM-MAX encaps / decaps | ≈ 0.4 s / 0.15 s | ≈ 2.5 s / 0.7 s |
+| `u26 vectors` (full) | ≈ 2 min | — |
+
+The KEM-MAX encapsulation cost is dominated by the ffdhe8192 subgroup check (y^q) and RSA.
+
+CSIDH uses classic Vélu isogenies with an optimal (DP) evaluation strategy. One 4096-bit Montgomery product costs
+about 3 µs natively and 18 µs in wasm. A full action costs about 4.8 M products, 85 % of them in the isogenies.
+The next step for speed is √élu (Bernstein–De Feo–Leroux–Smith) for the large ℓ, which would give roughly a 3×
+speedup.
+
+## Constant time
+
+What is constant time comes from purecrypto.
+
+- **Constant time (per purecrypto's documentation):**
+  - Symmetric primitives: SHA-2, SHA-3, BLAKE3, KMAC, HMAC, table-free AES and Camellia, ChaCha20.
+  - Every private-key operation of ML-KEM, ML-DSA, SLH-DSA, FAEST, MAYO, CROSS, FrodoKEM, NTRU, NTRU Prime, HQC,
+    BIKE and Classic McEliece.
+  - Falcon signing.
+  - ECDSA, ECDH, EdDSA, X25519/X448, BIP-340, SM2, GOST and BLS scalar multiplications.
+  - RSA private operations (blinded CRT with a fault check).
+  - The ffdhe8192 private exponentiation: `pow_bits`, a fixed 1024-bit window ladder.
+- **Constant time in u26:**
+  - TMAC, wrap-tag and key-confirmation comparisons use a constant-time 96-byte compare.
+  - The RSA private exponent `d` is derived with `inv_mod_ct_boxed`.
+  - Composite decapsulation always runs every component. Its only explicit errors are structural (public).
+- **Not constant time:**
+  - **CSIDH-4096** (u26 code): the evaluation strategy, the round count and the early exits depend on the secret
+    exponents.
+  - SQIsign key generation and signing: the quaternion layer is variable time in purecrypto, as in the reference.
+  - Falcon key generation and key import.
+  - RSA key generation, and the primality check on RSA key load.
+  - The BIKE key conversion: it scans the secret `h0`/`h1` bit positions to build the liboqs `wlist`.
+  - Public-key validation and every verification step (they handle public data only).
+
+Like the other two implementations, this is reference-quality code. Do not use it to protect real data.

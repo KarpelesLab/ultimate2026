@@ -1,5 +1,6 @@
 #!/bin/sh
 # Build the pinned native dependencies used by the ultimate2026 reference implementations.
+# Needs: a C toolchain, cmake, ninja, curl, and valgrind headers (libntruprime tests).
 # Everything is installed under third_party/prefix (gitignored).
 set -eu
 

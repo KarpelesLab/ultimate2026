@@ -22,7 +22,7 @@ jobs:
           path: third_party/prefix
           key: deps-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build && ./scripts/build-deps.sh
+        run: sudo apt-get update && sudo apt-get install -y ninja-build valgrind && ./scripts/build-deps.sh
 
   python:
     needs: deps

@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # libntruprime's own dependencies (librandombytes, libcpucycles) are not covered by the Go binary's rpath.
+  LD_LIBRARY_PATH: ${{ github.workspace }}/third_party/prefix/lib
+
 jobs:
   deps:
     name: Native dependencies (liboqs, libntruprime)

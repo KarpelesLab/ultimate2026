@@ -1,0 +1,47 @@
+{
+ "format": 1,
+ "spec": "ultimate2026 SPEC.md v0.2",
+ "cases": [
+  {
+   "name": "bundle-alice",
+   "file": "keys/alice.bundle",
+   "now": 1796256000,
+   "valid": true,
+   "fingerprint": "70d81c4fe9bf6460b57b7cc8ccb590a6515f08e2db7fbe6914984d20073853d888d1ac7d68d3de1a5b31764702c9b3c4da8fe8134b5830b78434f6affc8ee783400680bd8b8309c5a5726eaa347e1fe3511e2e28b133710df169b5fe1baf7f9b302b97d18f4aa06114c0ea4f63aab008eb44e474d61575f420599d5b236557af1675c46a4095c983e300a3cbda8d36a73ae678a94a698026bc0b9147d544658b05f1cd9c7a3568a5d8bc88ba1c9e6a94e0d285970c7d7cd150989826e5639f37",
+   "user_id": "alice@example.invalid"
+  },
+  {
+   "name": "bundle-bob",
+   "file": "keys/bob.bundle",
+   "now": 1796256000,
+   "valid": true,
+   "fingerprint": "3b7e278a6cffad465c6e3b4f57409fd73495512177b15dc7c34d56def7c6e65fe45b9c2f41fa0bfb050fbf7e8cccc39f9646ba5d91b8c03467b5235d163e9c85002c923b3a799c0f7ab0c0f74912a1ce534d941dfac98e8cdd9748a8e73db318ff74b3e2e91af3026f6adcb8160fc8224df47939a9021f5b0b343d564224a8e0f51025bd9a9ca6d8b6af27e420bc1e612980390d56c899cdf02853e84f23fdd6483ab69a0faee253a04b14f58df00187623d29cf7dbd47d0cf430a39b4a4eaac",
+   "user_id": "bob@example.invalid"
+  },
+  {
+   "name": "bundle-expired",
+   "file": "keys/alice.bundle",
+   "now": 1891123201,
+   "valid": false
+  },
+  {
+   "name": "bundle-not-yet-valid",
+   "file": "keys/alice.bundle",
+   "now": 1796166000,
+   "valid": false
+  },
+  {
+   "name": "bundle-tampered-user-id",
+   "file": "keys/alice.bundle",
+   "now": 1796256000,
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1919620,
+     "mask": 32
+    }
+   ]
+  }
+ ]
+}

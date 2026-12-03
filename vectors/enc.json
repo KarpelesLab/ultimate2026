@@ -1,0 +1,161 @@
+{
+ "format": 1,
+ "spec": "ultimate2026 SPEC.md v0.2",
+ "cases": [
+  {
+   "name": "enc-single",
+   "file": "data/enc-single.u26",
+   "aad": "",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "plaintext": {
+    "hex": "68656c6c6f2c20756c74696d61746532303236"
+   }
+  },
+  {
+   "name": "enc-empty",
+   "file": "data/enc-empty.u26",
+   "aad": "616164",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "plaintext": {
+    "hex": ""
+   }
+  },
+  {
+   "name": "enc-multi-anon",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c7469",
+   "decrypt_with": [
+    "alice.kem",
+    "bob.kem"
+   ],
+   "plaintext": {
+    "pattern": "mod251",
+    "length": 196731
+   },
+   "note": "two recipients, bob anonymous (all-zero fingerprint), 4 chunks of 2^16"
+  },
+  {
+   "name": "enc-exact-chunks",
+   "file": "data/enc-exact.u26",
+   "aad": "",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "plaintext": {
+    "pattern": "mod251",
+    "length": 131072
+   }
+  },
+  {
+   "name": "signcrypt-alice-to-bob",
+   "file": "data/signcrypt.u26",
+   "aad": "7363",
+   "decrypt_with": [
+    "bob.kem",
+    "alice.kem"
+   ],
+   "sender": "alice.sig",
+   "plaintext": {
+    "hex": "7369676e656420616e6420656e63727970746564"
+   },
+   "note": "SPEC \u00a76.4 signed-and-encrypted; bob's entry is anonymous"
+  },
+  {
+   "name": "signcrypt-wrong-sender",
+   "file": "data/signcrypt.u26",
+   "aad": "7363",
+   "decrypt_with": [
+    "bob.kem"
+   ],
+   "sender": "bob.sig",
+   "error": true
+  },
+  {
+   "name": "enc-wrong-aad",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c746a",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "error": true
+  },
+  {
+   "name": "enc-not-recipient",
+   "file": "data/enc-single.u26",
+   "aad": "",
+   "decrypt_with": [
+    "bob.kem"
+   ],
+   "error": true
+  },
+  {
+   "name": "enc-truncated-last-chunk",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c7469",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "mutations": [
+    {
+     "op": "truncate",
+     "length": 294252
+    }
+   ],
+   "error": true
+  },
+  {
+   "name": "enc-header-nonce-flip",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c7469",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 13,
+     "mask": 128
+    }
+   ],
+   "error": true,
+   "note": "header changes alter H, so every chunk tag fails"
+  },
+  {
+   "name": "enc-final-flag-flip",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c7469",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 97341,
+     "mask": 1
+    }
+   ],
+   "error": true
+  },
+  {
+   "name": "enc-wrap-tag-flip",
+   "file": "data/enc-multi.u26",
+   "aad": "6d756c7469",
+   "decrypt_with": [
+    "alice.kem"
+   ],
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 97340,
+     "mask": 1
+    }
+   ],
+   "error": true,
+   "note": "flips the last header byte (bob's wrap tag); H covers the whole header, so alice fails too"
+  }
+ ]
+}

@@ -1,0 +1,528 @@
+{
+ "format": 1,
+ "spec": "ultimate2026 SPEC.md v0.2",
+ "cases": [
+  {
+   "name": "sig-empty",
+   "key": "alice.sig",
+   "message": {
+    "hex": ""
+   },
+   "ctx": "",
+   "signature_file": "data/sig-empty.sig",
+   "valid": true
+  },
+  {
+   "name": "sig-abc-ctx",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-abc-ctx.sig",
+   "valid": true
+  },
+  {
+   "name": "sig-1MiB",
+   "key": "alice.sig",
+   "message": {
+    "pattern": "mod251",
+    "length": 1048576
+   },
+   "ctx": "",
+   "signature_file": "data/sig-1MiB.sig",
+   "valid": true
+  },
+  {
+   "name": "sig-wrong-ctx",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f727a",
+   "signature_file": "data/sig-wrong-ctx.sig",
+   "valid": false,
+   "note": "ctx differs"
+  },
+  {
+   "name": "sig-wrong-msg",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616264"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-wrong-msg.sig",
+   "valid": false,
+   "note": "message differs"
+  },
+  {
+   "name": "sig-wrong-key",
+   "key": "bob.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-wrong-key.sig",
+   "valid": false,
+   "note": "signature bound to alice's fingerprint"
+  },
+  {
+   "name": "sig-corrupt-0101",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0101.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 279,
+     "mask": 16
+    }
+   ],
+   "note": "component RSA-4096-PSS corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0102",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0102.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 797,
+     "mask": 16
+    }
+   ],
+   "note": "component ECDSA-P521-SHA512 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0103",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0103.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 935,
+     "mask": 16
+    }
+   ],
+   "note": "component ECDSA-brainpoolP512r1-SHA512 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0104",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0104.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1069,
+     "mask": 16
+    }
+   ],
+   "note": "component Ed448 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0105",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0105.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1189,
+     "mask": 16
+    }
+   ],
+   "note": "component Ed25519 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0106",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0106.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1259,
+     "mask": 16
+    }
+   ],
+   "note": "component BIP340-secp256k1 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0107",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0107.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1329,
+     "mask": 16
+    }
+   ],
+   "note": "component SM2-SM3 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0108",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0108.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1399,
+     "mask": 16
+    }
+   ],
+   "note": "component GOST2012-512A-Streebog512 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0109",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0109.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1533,
+     "mask": 16
+    }
+   ],
+   "note": "component BLS12381-G2-minpk-NUL corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0201",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0201.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 1635,
+     "mask": 16
+    }
+   ],
+   "note": "component ML-DSA-87 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0202",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0202.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 6268,
+     "mask": 16
+    }
+   ],
+   "note": "component Falcon-padded-1024 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0203",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0203.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 7554,
+     "mask": 16
+    }
+   ],
+   "note": "component SLH_DSA_PURE_SHAKE_256S corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0204",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0204.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 37352,
+     "mask": 16
+    }
+   ],
+   "note": "component SLH_DSA_PURE_SHA2_256S corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0205",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0205.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 67150,
+     "mask": 16
+    }
+   ],
+   "note": "component FAEST-256S corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0206",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0206.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 83782,
+     "mask": 16
+    }
+   ],
+   "note": "component FAEST-EM-256S corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0207",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0207.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 98342,
+     "mask": 16
+    }
+   ],
+   "note": "component MAYO-5 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0208",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0208.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 99312,
+     "mask": 16
+    }
+   ],
+   "note": "component OV-V-pkc-skc corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-0209",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-0209.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 99593,
+     "mask": 16
+    }
+   ],
+   "note": "component SNOVA_V_K corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-020a",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-020a.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 100495,
+     "mask": 16
+    }
+   ],
+   "note": "component QRUOV-5q31L10-shake corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-020b",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-020b.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 101308,
+     "mask": 16
+    }
+   ],
+   "note": "component mqom3_cat5_gf2_shorter_ct corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-020c",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-020c.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 112150,
+     "mask": 16
+    }
+   ],
+   "note": "component SDitH3-L5-gf2-short corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-020d",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-020d.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 127303,
+     "mask": 16
+    }
+   ],
+   "note": "component cross-rsdpg-256-small corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-020e",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-020e.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 163763,
+     "mask": 16
+    }
+   ],
+   "note": "component SQIsign-p664-17 corrupted; every other component is valid"
+  },
+  {
+   "name": "sig-corrupt-R",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-corrupt-R.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "flip",
+     "offset": 200,
+     "mask": 1
+    }
+   ],
+   "note": "randomizer R changed"
+  },
+  {
+   "name": "sig-truncated",
+   "key": "alice.sig",
+   "message": {
+    "hex": "616263"
+   },
+   "ctx": "553236207465737420766563746f7273",
+   "signature_file": "data/sig-truncated.sig",
+   "valid": false,
+   "mutations": [
+    {
+     "op": "truncate",
+     "length": 164161
+    }
+   ]
+  },
+  {
+   "name": "sig-bob",
+   "key": "bob.sig",
+   "message": {
+    "hex": "626f62"
+   },
+   "ctx": "",
+   "signature_file": "data/sig-bob.sig",
+   "valid": true
+  }
+ ]
+}

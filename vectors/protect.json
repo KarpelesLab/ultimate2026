@@ -1,0 +1,28 @@
+{
+ "format": 1,
+ "spec": "ultimate2026 SPEC.md v0.2",
+ "cases": [
+  {
+   "name": "protect-test-params",
+   "file": "data/protected-alice-nike.u26",
+   "passphrase": "636f727265637420686f727365206261747465727920737461706c65",
+   "test_mode": true,
+   "plaintext_file": "keys/alice.nike.key"
+  },
+  {
+   "name": "protect-wrong-passphrase",
+   "file": "data/protected-alice-nike.u26",
+   "passphrase": "636f727265637420686f727365206261747465727920737461706c6572",
+   "test_mode": true,
+   "error": true
+  },
+  {
+   "name": "protect-below-minimum",
+   "file": "data/protected-alice-nike.u26",
+   "passphrase": "636f727265637420686f727365206261747465727920737461706c65",
+   "test_mode": false,
+   "error": true,
+   "note": "test parameters must be refused outside test mode"
+  }
+ ]
+}

@@ -36,6 +36,7 @@ public-key primitive of 2026 into composite schemes. It also combines its hashes
 | [vectors/](vectors/) | Official test vectors. Every implementation must pass them. |
 | `web/` | The website, deployed to https://karpeleslab.github.io/ultimate2026/ |
 | `js/` | WebAssembly build of the Rust implementation for browsers and Node |
+| `docs/tls.md` | How TLS 1.3 would carry U26: key exchange group, KEM-based authentication, certificates |
 | `interop/` | Cross-implementation tests driven through the common `u26` CLI (`docs/cli.md`) |
 | `scripts/build-deps.sh` | Builds the pinned native libraries: liboqs 0.17.0-rc1 and libntruprime |
 

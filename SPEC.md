@@ -843,6 +843,9 @@ signatures are rejected, even where a library reports only a maximum length.
 - `vectors/`: official test vectors (format described in `vectors/README.md`). Both implementations MUST pass every vector.
   Vectors for randomized operations are checked by verification or decryption with the given keys, not by regenerating them.
 
+Protocols that carry U26 define their own framing, record protection and alerts. `docs/tls.md` describes how
+TLS 1.3 uses U26 (informative).
+
 ## 13. Open issues before 1.0
 
 1. Move FN-DSA to final FIPS 206 once it is available in the pinned libraries, under a new component ID and profile.

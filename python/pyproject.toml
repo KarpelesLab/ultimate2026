@@ -17,6 +17,9 @@ dependencies = [
   "gostcrypto>=1.2",
 ]
 
+[project.scripts]
+u26 = "u26.cli:main"
+
 [project.optional-dependencies]
 test = ["pytest>=8", "gmssl>=3.2"]
 

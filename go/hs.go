@@ -537,3 +537,10 @@ func (s *Session) forceRekey(send bool) {
 		s.recv.rekey()
 	}
 }
+
+// TranscriptHash returns the current transcript hash h (after message 3 it is
+// the final h from which the session keys were derived).
+func (in *Initiator) TranscriptHash() []byte { return append([]byte{}, in.st.h...) }
+
+// TranscriptHash returns the current transcript hash h.
+func (re *Responder) TranscriptHash() []byte { return append([]byte{}, re.st.h...) }

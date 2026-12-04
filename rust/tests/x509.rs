@@ -18,9 +18,12 @@ fn vector_key(name: &str) -> PrivateKey {
 #[test]
 fn oid_encoding_round_trips_big_arcs() {
     let body = x509::oid_sig_max();
-    assert_eq!(x509::oid_to_string(&body), "2.25.332549669295168493833769873238809946114.1");
+    assert_eq!(x509::oid_to_string(&body), "1.3.6.1.4.1.67969.5.2.1");
     assert_eq!(x509::oid_to_string(&x509::oid_body(&[1, 2, 840, 113549, 1, 1, 11])), "1.2.840.113549.1.1.11");
-    assert_eq!(x509::oid_name("2.25.332549669295168493833769873238809946114.10"), Some("id-u26-at-signing-key"));
+    assert_eq!(x509::oid_sig_max(), [0x2b, 6, 1, 4, 1, 0x84, 0x93, 0x01, 5, 2, 1]);
+    let uuid_arc = x509::oid_body(&[2, 25, 332549669295168493833769873238809946114, 1]);
+    assert_eq!(x509::oid_to_string(&uuid_arc), "2.25.332549669295168493833769873238809946114.1");
+    assert_eq!(x509::oid_name("1.3.6.1.4.1.67969.5.2.10"), Some("id-u26-at-signing-key"));
 }
 
 #[test]

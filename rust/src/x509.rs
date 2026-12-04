@@ -22,8 +22,10 @@ use crate::vectors::json::quote;
 
 // ------------------------------------------------------------------ OIDs
 
-/// `id-u26 ::= 2.25.332549669295168493833769873238809946114`.
-pub const ID_U26_UUID: u128 = 332549669295168493833769873238809946114;
+/// `id-u26 ::= 1.3.6.1.4.1.67969.5.2` (Karpeles Lab Inc PEN 67969, products arc .5, ultimate2026 .2).
+pub const ID_U26: &[u128] = &[1, 3, 6, 1, 4, 1, 67969, 5, 2];
+/// Dotted form of [`ID_U26`].
+pub const ID_U26_DOTTED: &str = "1.3.6.1.4.1.67969.5.2";
 
 pub const CTX_CERT: &[u8] = b"U26-X509-v1 certificate";
 pub const CTX_CSR: &[u8] = b"U26-X509-v1 csr";
@@ -51,7 +53,9 @@ pub fn oid_body(arcs: &[u128]) -> Vec<u8> {
 }
 
 fn u26_oid(n: u128) -> Vec<u8> {
-    oid_body(&[2, 25, ID_U26_UUID, n])
+    let mut arcs = ID_U26.to_vec();
+    arcs.push(n);
+    oid_body(&arcs)
 }
 
 /// OID body of `id-u26-sig-max` (key and signature algorithm).
@@ -137,8 +141,7 @@ pub fn oid_to_string(body: &[u8]) -> String {
 
 /// Friendly names of common OIDs.
 pub fn oid_name(dotted: &str) -> Option<&'static str> {
-    let u26 = format!("2.25.{ID_U26_UUID}");
-    if let Some(rest) = dotted.strip_prefix(&u26) {
+    if let Some(rest) = dotted.strip_prefix(ID_U26_DOTTED) {
         return match rest {
             ".1" => Some("id-u26-sig-max"),
             ".2" => Some("id-u26-kem-max"),

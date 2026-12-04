@@ -73,8 +73,9 @@ X.509 signatures and keys have no practical size limit, so certificate chains us
 - **`SubjectPublicKeyInfo`:** AlgorithmIdentifier `id-u26-kem-max` (no parameters). The subjectPublicKey BIT STRING
   holds the encoded U26 PublicKey object.
 - **`signatureAlgorithm`:** `id-u26-sig-max`. The signature BIT STRING holds the encoded U26 Signature object,
-  computed over the DER `TBSCertificate` with `ctx = "U26-X509-v1"`.
-- **OIDs:** both are to be assigned under a private enterprise arc.
+  computed over the DER `TBSCertificate` with `ctx = "U26-X509-v1 certificate"`.
+- **OIDs:** `id-u26-kem-max` is 1.3.6.1.4.1.67969.5.2.2 and `id-u26-sig-max` is 1.3.6.1.4.1.67969.5.2.1, under
+  PEN 67969. [x509.md](x509.md) has the full profile.
 
 A root or intermediate key is a U26-SIG-MAX key, 518,698 bytes. A chain of two certificates is therefore roughly
 `kem_pk + sig_pk + 2 × signature` ≈ 1.4 MB + 0.5 MB + 2 × 164 KB ≈ 2.2 MB. That is large, but within
@@ -105,6 +106,6 @@ payloads with U26-ENC above TLS.
 | Key exchange | NamedGroup `u26_kem_eph` (0xFE26): U26-KEM-EPH, with `MS` as the (EC)DHE secret |
 | Server authentication | AuthKEM with a U26-KEM-MAX key in the certificate |
 | Client authentication | AuthKEM with a U26-KEM-MAX client certificate |
-| Certificate signatures | U26-SIG-MAX, `ctx = "U26-X509-v1"` |
+| Certificate signatures | U26-SIG-MAX, `ctx = "U26-X509-v1 certificate"` ([x509.md](x509.md)) |
 | `CertificateVerify` | not used |
 | Record protection | a single TLS 1.3 AEAD, outside U26 |
